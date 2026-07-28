@@ -54,7 +54,6 @@ class Dense:
     def Compile(self, input_size):
         #Dense layer only accepts 1 ranked tensors (input_size does not count batch_size)
         if not isinstance(input_size,int):
-            print(input_size)
             raise Exception('Wrong input size')
         self.input_size = input_size
         self.weights = np.random.randn(self.output_size,self.input_size)
@@ -126,10 +125,11 @@ class Conv2D:
         
     def Compile(self, input_shape):
         #Conv2D layer only accepts 3 ranked tensors (input_size does not count batch_size)
-        if len(input_shape) != 3:
-            raise Exception("Wrong input shape for Dense!")
-        self.input_size = input_shape.shape[0]
-        self.channels = input_shape.shape[2]
+        if isinstance(input_shape,int):
+            print(input_shape)
+            raise Exception("Wrong input shape for Conv2D!")
+        self.input_size = input_shape[0]
+        self.channels = input_shape[2]
         self.output_size_1d = math.floor((self.input_size + 2*self.padding - self.kernel_size)/self.strides) + 1
         self.output_size = [self.output_size_1d,self.output_size_1d,self.num_of_kernels]
 
@@ -139,49 +139,49 @@ class Conv2D:
         #templ_small_kernel - a input-sized matrix of zeroes with one templ_kernel on itself (as in convolutions)
         #templ_modified_kernel - a dense-like weight matrix with strings, as it is just a template
         #templates are done, so the calculations can be done much faster (I think so)
-        templ_kernel = np.full((self.kernel_size,self.kernel_size),'',dtype='U10') 
+        templ_kernel = np.full((self.kernel_size,self.kernel_size),-1,dtype=int) 
 
-        self.templ_modified_kernel = np.full((self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),'',dtype='U10') 
+        self.templ_modified_kernel = np.full((self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=int) 
         for c in range(self.kernel_size):
             for w in range(self.kernel_size):
-                templ_kernel[c,w] = 'w' + str(c * self.kernel_size + w)
+                templ_kernel[c,w] = c * self.kernel_size + w + 1
         for i in range(self.output_size_1d):
             for j in range(self.output_size_1d):
-                templ_small_kernel = np.full((self.input_size+2*self.padding,self.input_size+2*self.padding),'',dtype='U10')
+                templ_small_kernel = np.full((self.input_size+2*self.padding,self.input_size+2*self.padding),-1,dtype=int)
                 templ_small_kernel[self.strides*i:self.kernel_size + self.strides*i,self.strides*j:self.kernel_size + self.strides*j] = templ_kernel
-                print(templ_small_kernel)
                 templ_small_kernel = templ_small_kernel.flatten()
                 self.templ_modified_kernel[i*self.output_size_1d+j,:] = templ_small_kernel
 
-        self.kernels = np.randn((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))
-        self.biases = np.zeros(self.num_of_kernels,self.kernel_size,self.kernel_size)
+        self.kernels = np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+        self.biases = np.zeros(shape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d))
 
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.remInputs = inputs
         self.batch_size = inputs.shape[0]
-        self.output = np.zeros(self.batch_size,self.kernel_size,self.kernel_size,self.num_of_kernels)
+        self.output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels))
         for img_num in range(self.batch_size):
-            output_img_total = np.zeros(self.kernel_size,self.kernel_size,self.num_of_kernels) #The entire image with all new channels 
+            output_img_total = np.zeros(shape=(self.output_size_1d,self.output_size_1d,self.num_of_kernels)) #The entire image with all new channels 
             for k in range(self.num_of_kernels):
-                output_img = np.zeros(self.kernel_size,self.kernel_size) 
+                output_img = np.zeros(shape=(self.output_size_1d,self.output_size_1d)) 
                 for c in range(self.channels):
                     tmp_img_1d = inputs[img_num,:,:,c]
                     tmp_img_1d = tmp_img_1d.flatten()
                     curr_kernel_1_channel = self.kernels[k,c,:,:]
 
                     curr_mod_kernel = self.templ_modified_kernel.copy()
+                    curr_mod_kernel[curr_mod_kernel == -1] = 0
                     for c in range(self.kernel_size):
                         for w in range(self.kernel_size):
-                            curr_mod_kernel[curr_mod_kernel == 'w' + str(c * self.kernel_size + w)] = str(curr_kernel_1_channel[c,w])
-                    curr_mod_kernel[curr_mod_kernel == ''] = str(0)
+                            curr_mod_kernel[curr_mod_kernel == c * self.kernel_size + w + 1] = curr_kernel_1_channel[c,w]
                     curr_mod_kernel = curr_mod_kernel.astype(float)
                     one_channel_output_image_1d = curr_mod_kernel @ tmp_img_1d
-                    one_channel_output_image = np.reshape(one_channel_output_image_1d, shape=(self.output_size_1d,self.output_size_1d))
+                    one_channel_output_image = np.reshape(one_channel_output_image_1d, newshape=(self.output_size_1d,self.output_size_1d))
                     output_img = output_img + one_channel_output_image
                 output_img_total[:,:,k] = output_img.copy()
             self.output[img_num,:,:,:] = output_img_total.copy()
         for b in range(self.num_of_kernels):
+            print(self.biases[b,:,:].shape)
             self.output[:,:,:,b] += self.biases[b,:,:]
         self.S = self.output.copy()
         match self.activation:
@@ -203,22 +203,22 @@ class Conv2D:
     def Backward(self):
         '''Calculates the delta for the layer in back'''
         #This is [k] layer. Next_inputs must be S, not Y
-        next_delta = np.zeros(self.batch_size,self.input_size,self.input_size,self.channels)
+        next_delta = np.zeros(shape=(self.batch_size,self.input_size,self.input_size,self.channels))
         for img_num in range(self.batch_size):
             for nc in range(self.num_of_kernels):
                 curr_nc_delta = self.delta[img_num,:,:,nc]
-                curr_nc_delta = np.expnad_dims(curr_nc_delta.flatten(),axis=1)
+                curr_nc_delta = np.expand_dims(curr_nc_delta.flatten(),axis=1)
                 for c in range(self.channels):
                     curr_kernel_1_channel = self.kernels[nc,c,:,:]
                     curr_mod_kernel = self.templ_modified_kernel.copy()
+                    curr_mod_kernel[curr_mod_kernel == -1] = 0
                     for i in range(self.kernel_size):
                         for w in range(self.kernel_size):
-                            curr_mod_kernel[curr_mod_kernel == 'w' + str(i * self.kernel_size + w)] = str(curr_kernel_1_channel[i,w])
-                    curr_mod_kernel[curr_mod_kernel == ''] = str(0)
+                            curr_mod_kernel[curr_mod_kernel == i * self.kernel_size + w + 1] = curr_kernel_1_channel[i,w]
                     curr_mod_kernel = curr_mod_kernel.astype(float)
 
                     curr_nc_next_delta_one_channel_flattened = curr_mod_kernel.T @ curr_nc_delta
-                    curr_nc_next_delta_one_channel = np.reshape(curr_nc_next_delta_one_channel_flattened,shape=(self.input_size,self.input_size))
+                    curr_nc_next_delta_one_channel = np.reshape(curr_nc_next_delta_one_channel_flattened,newshape=(self.input_size,self.input_size))
                     next_delta[img_num,:,:,nc] += curr_nc_next_delta_one_channel
         return next_delta
     def Learn(self, learning_rate):
@@ -237,26 +237,31 @@ class Conv2D:
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
             self.learn_delta = derv * self.delta
+            print('KEK',self.learn_delta.shape)
             summed_delta = self.learn_delta.sum(axis=0) #shape = (self.num_of_kernels,self.kernel_size,self.kernel_size)
+            print('KEK1',summed_delta.shape)
             summed_inputs = np.sum(self.remInputs,axis=0)
 
             kernel_delta = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))
             for k in range(self.num_of_kernels):
-                one_kernel_delta = self.summed_delta[k,:,:]
+                one_kernel_delta = summed_delta[:,:,k]
                 one_kernel_delta = np.expand_dims(one_kernel_delta.flatten(),axis=1)
                 for c in range(self.channels):
-                    flattened_one_channel_input = np.expand_dims(summed_inputs[:,:,c].flatten(),axis=1)
+                    flattened_one_channel_input = np.expand_dims(summed_inputs[:,:,c].flatten(),axis=0)
+                    #one_kernel_delta.shape jest zly
+                    print(one_kernel_delta.shape,flattened_one_channel_input.shape, self.templ_modified_kernel.shape)
                     curr_mod_number_kernel = one_kernel_delta@flattened_one_channel_input
 
                     real_kernel_delta = np.zeros(shape=(self.kernel_size,self.kernel_size))
                     for i in range(self.kernel_size):
                         for w in range(self.kernel_size):
-                            real_kernel_delta[i,w] += np.sum(curr_mod_number_kernel[self.templ_modified_kernel == 'w' + str(i * self.kernel_size + w)])
+                            real_kernel_delta[i,w] += np.sum(curr_mod_number_kernel[self.templ_modified_kernel == i * self.kernel_size + w + 1])
 
                     kernel_delta[k,c,:,:] = real_kernel_delta
             #Updating weights and biases
+            summed_delta_for_biases = summed_delta.transpose(2,0,1)
             self.kernels = self.kernels - learning_rate*kernel_delta
-            self.biases = self.biases - learning_rate*summed_delta
+            self.biases = self.biases - learning_rate*summed_delta_for_biases
 '''
 class LayerNormalization:
     def __init__(self):
@@ -312,9 +317,10 @@ class BatchNormalization:
         if not isinstance(input_size,int):
             self.isConv = True
         self.size = input_size
+        self.output_size = self.size
         if self.isConv:
             self.size = input_size[-1]
-        self.output_size = self.size #The same as size, just different names
+            self.output_size = input_size
         self.gammas = np.ones(shape=(self.size,))
         self.biases = np.zeros(shape=(self.size,))
         self.iter = 0
@@ -462,8 +468,10 @@ class Model:
         for i in range(0, self.size):
             if i == 0:
                 self.layers[i].Compile(self.input_size)
+                print(self.input_size)
             else:
                 self.layers[i].Compile(self.layers[i-1].output_size)
+                print(self.layers[i-1].output_size)
         for i in range(0, self.size):
             if isinstance(self.layers[i], BatchNormalization):
                 self.layers[i].batch_size = self.batch_size
@@ -523,10 +531,7 @@ class Model:
 
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
         for i in range(self.size-1, 0,-1):
-            if isinstance(self.layers[i-1], Conv2D):
-                raise Exception('You should not use Dense after Conv2D, use Flatten layer')
-            else:
-                self.layers[i-1].delta = self.layers[i].Backward()
+            self.layers[i-1].delta = self.layers[i].Backward()
     def Learn(self, learning_rate):
         '''Using deltas to learn the net'''
         if(not self.isCompiled):
