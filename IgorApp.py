@@ -150,6 +150,7 @@ if PROJECT_NUMBER == 2:
 
     lay = [lf,l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
     '''
+    
     l1_2 = NeurNFN.Conv2D(num_of_kernels=5,kernel_size=3,padding=0,strides=2)
     ld1 = NeurNFN.BatchNormalization()
     ld1p = NeurNFN.LeakyReLU_L(0.1)
@@ -162,7 +163,7 @@ if PROJECT_NUMBER == 2:
     lf = NeurNFN.Flatten()
     l4_2 = NeurNFN.Dense(10,'softmax')
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
-
+    
     m2 = NeurNFN.Model((28,28,1), lay)
     m2.Train(dataTrain,epochs = 5, learning_rate = 0.002, batch_size=50)
 
@@ -188,4 +189,12 @@ if PROJECT_NUMBER == 2:
         ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(test_labels[i]).item()),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
-    
+if PROJECT_NUMBER == 3:   
+    #test
+    templ_mod_kernel = np.array([[-1,-1,0,1,2,-1,3],[-1,-1,0,-1,1,2,3],[-1,0,1,2,3,-1,-1]],dtype=float)
+    kernel = np.array([[0.1,0.3],[-0.2,-0.4]],dtype=float)
+    flat_kernel = kernel.flatten()
+    templ_kernel = np.array([[0,1],[2,3]],dtype=float)
+    print(templ_mod_kernel,kernel,templ_kernel)
+    templ_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)] = flat_kernel[templ_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)].astype(int)]
+    print(templ_mod_kernel)

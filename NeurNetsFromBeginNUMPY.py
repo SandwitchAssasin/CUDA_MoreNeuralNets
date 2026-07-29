@@ -139,16 +139,16 @@ class Conv2D:
         #templ_small_kernel - a input-sized matrix of zeroes with one templ_kernel on itself (as in convolutions)
         #templ_modified_kernel - a dense-like weight matrix with strings, as it is just a template
         #templates are done, so the calculations can be done much faster (I think so)
-        templ_kernel = np.full((self.kernel_size,self.kernel_size),-1,dtype=int) 
+        self.templ_kernel = np.full((self.kernel_size,self.kernel_size),-1,dtype=int) 
 
         self.templ_modified_kernel = np.full((self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=int) 
         for c in range(self.kernel_size):
             for w in range(self.kernel_size):
-                templ_kernel[c,w] = c * self.kernel_size + w + 1
+                self.templ_kernel[c,w] = c * self.kernel_size + w
         for i in range(self.output_size_1d):
             for j in range(self.output_size_1d):
                 templ_small_kernel = np.full((self.input_size+2*self.padding,self.input_size+2*self.padding),-1,dtype=int)
-                templ_small_kernel[self.strides*i:self.kernel_size + self.strides*i,self.strides*j:self.kernel_size + self.strides*j] = templ_kernel
+                templ_small_kernel[self.strides*i:self.kernel_size + self.strides*i,self.strides*j:self.kernel_size + self.strides*j] = self.templ_kernel
                 templ_small_kernel = templ_small_kernel.flatten()
                 self.templ_modified_kernel[i*self.output_size_1d+j,:] = templ_small_kernel
 
@@ -170,10 +170,17 @@ class Conv2D:
                     curr_kernel_1_channel = self.kernels[k,c,:,:]
 
                     curr_mod_kernel = self.templ_modified_kernel.copy()
+
+                    flat_kernel = curr_kernel_1_channel.flatten()
+                    curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)] = flat_kernel[curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)].astype(int)]
+
                     curr_mod_kernel[curr_mod_kernel == -1] = 0
+                    '''
+                    niepotrzebne
                     for c in range(self.kernel_size):
                         for w in range(self.kernel_size):
                             curr_mod_kernel[curr_mod_kernel == c * self.kernel_size + w + 1] = curr_kernel_1_channel[c,w]
+                    '''
                     curr_mod_kernel = curr_mod_kernel.astype(float)
                     one_channel_output_image_1d = curr_mod_kernel @ tmp_img_1d
                     one_channel_output_image = np.reshape(one_channel_output_image_1d, newshape=(self.output_size_1d,self.output_size_1d))
@@ -211,10 +218,15 @@ class Conv2D:
                 for c in range(self.channels):
                     curr_kernel_1_channel = self.kernels[nc,c,:,:]
                     curr_mod_kernel = self.templ_modified_kernel.copy()
+                    flat_kernel = curr_kernel_1_channel.flatten()
+                    curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)] = flat_kernel[curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)].astype(int)]
+
                     curr_mod_kernel[curr_mod_kernel == -1] = 0
+                    '''
                     for i in range(self.kernel_size):
                         for w in range(self.kernel_size):
                             curr_mod_kernel[curr_mod_kernel == i * self.kernel_size + w + 1] = curr_kernel_1_channel[i,w]
+                    '''
                     curr_mod_kernel = curr_mod_kernel.astype(float)
 
                     curr_nc_next_delta_one_channel_flattened = curr_mod_kernel.T @ curr_nc_delta
@@ -237,9 +249,7 @@ class Conv2D:
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
             self.learn_delta = derv * self.delta
-            print('KEK',self.learn_delta.shape)
             summed_delta = self.learn_delta.sum(axis=0) #shape = (self.num_of_kernels,self.kernel_size,self.kernel_size)
-            print('KEK1',summed_delta.shape)
             summed_inputs = np.sum(self.remInputs,axis=0)
 
             kernel_delta = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))
@@ -255,7 +265,7 @@ class Conv2D:
                     real_kernel_delta = np.zeros(shape=(self.kernel_size,self.kernel_size))
                     for i in range(self.kernel_size):
                         for w in range(self.kernel_size):
-                            real_kernel_delta[i,w] += np.sum(curr_mod_number_kernel[self.templ_modified_kernel == i * self.kernel_size + w + 1])
+                            real_kernel_delta[i,w] += np.sum(curr_mod_number_kernel[self.templ_modified_kernel == i * self.kernel_size + w])
 
                     kernel_delta[k,c,:,:] = real_kernel_delta
             #Updating weights and biases
