@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 
-PROJECT_NUMBER = 2
+PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -191,7 +191,13 @@ if PROJECT_NUMBER == 2:
     plt.show()
 if PROJECT_NUMBER == 3:   
     #test
-    ar = np.array([[1],[2],[3],[4]])
-    print(ar,ar.shape)
-    ar = np.tile(ar,(2,1))
-    print(ar)
+    templ_mod_kernel = np.array([[-1,-1,0,1,-1,2,3],[-1,0,1,2,3,-1,-1],[0,1,-1,-1,2,3,-1]])
+    print(templ_mod_kernel)
+    templ_kernel = np.array([0,1,2,3])
+    flat_mod_kernel = np.array([[0.1,0.3,-0.5,0.7,0.1,0.2,0.3],[1,1,1,1,1,1,1],[2,2,2,2,2,2,2]])
+    delta = np.zeros(shape = 4)
+    print(flat_mod_kernel,delta)
+    kernel_raw_delta = flat_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)]
+    kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(3,4))
+    kernel_delta = np.sum(kernel_raw_delta,axis=0)
+    print(kernel_delta)

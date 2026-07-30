@@ -173,7 +173,6 @@ class Conv2D:
 
     def Forward(self, inputs):
         '''inputs->outputs'''
-        #trzeba dac padding tutaj jeszcze - inputs
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels))
         temp_inp = inputs.copy()
         padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
@@ -201,27 +200,6 @@ class Conv2D:
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
 
         self.output = output.copy()
-        for img_num in range(self.batch_size):
-            #For each image
-            '''
-            #inputs = (batch_size, x,x,channels)
-            #Flattened one channel of input
-            tmp_img = inputs[img_num,:,:,:]#(x,x,channels)
-            shap = tmp_img.shape
-            tmp_img = np.reshape(tmp_img,newshape=(shap[0]*shap[1],shap[2])) #(x*x,channels)
-            tmp_img = tmp_img.T
-            tmp_img = np.expand_dims(tmp_img,axis=2)#(channels,x*x,1)
-            tmp_img = np.expand_dims(tmp_img,axis=0)#(1,channels,x*x,1)
-
-            #Calculating one channel of output
-            output_image = np.matmul(self.mod_kernels,tmp_img) #(num_of_kernels,channels,o*o,x*x)@(1,channels,x*x,1) = (num_of_kernels,channels,o*o,1)
-
-            output_image = np.reshape(output_image, newshape=(self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(num_of_kernels,channels,o,o)
-            output_image = np.sum(output_image,axis=1)#(num_of_kernels,o,o)
-            output_image = np.transpose(output_image,(1,2,0))#(o,o,num_of_kernels)
-
-            self.output[img_num,:,:,:] = output_image.copy()
-            '''
         for b in range(self.num_of_kernels):
             self.output[:,:,:,b] += self.biases[b,:,:]
         self.S = self.output.copy()
@@ -247,12 +225,16 @@ class Conv2D:
         next_delta = np.zeros(shape=(self.batch_size,self.input_size,self.input_size,self.channels))
         for img_num in range(self.batch_size):
             for nc in range(self.num_of_kernels):
-                curr_nc_delta = self.delta[img_num,:,:,nc]
-                curr_nc_delta = np.expand_dims(curr_nc_delta.flatten(),axis=1)
-                for c in range(self.channels):
-                    curr_nc_next_delta_one_channel_flattened = self.mod_kernels[nc,c,:,:].T @ curr_nc_delta
-                    curr_nc_next_delta_one_channel = np.reshape(curr_nc_next_delta_one_channel_flattened,newshape=(self.input_size,self.input_size))
-                    next_delta[img_num,:,:,nc] += curr_nc_next_delta_one_channel
+                curr_nc_delta = self.delta[img_num,:,:,nc] #(o,o)
+                curr_nc_delta = curr_nc_delta.flatten() #(o*o)
+                curr_nc_delta = np.expand_dims(curr_nc_delta,axis=1) #(o*o,1)
+                curr_nc_delta = np.expand_dims(curr_nc_delta,axis=0) #(1,o*o,1)
+                #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
+                transp_mod_kernels = np.transpose(self.mod_kernels[nc,:,:,:],axes=(0,2,1))#(channels,x*x,o*o)
+
+                curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(channels,x*x,o*o)@(1,o*o,1) = (channels,x*x,1)
+                curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.channels,self.input_size,self.input_size)) #(channels,x,x)
+                next_delta[img_num,:,:,nc] = np.sum(curr_nc_next_delta,axis=0)
         return next_delta
     def Learn(self, learning_rate):
         if self.delta is None:
@@ -279,14 +261,15 @@ class Conv2D:
                 one_kernel_delta = np.expand_dims(one_kernel_delta.flatten(),axis=1)
                 for c in range(self.channels):
                     flattened_one_channel_input = np.expand_dims(summed_inputs[:,:,c].flatten(),axis=0)
-                    #one_kernel_delta.shape jest zly
                     curr_mod_number_kernel = one_kernel_delta@flattened_one_channel_input
 
                     real_kernel_delta = np.zeros(shape=(self.kernel_size,self.kernel_size))
+
+                    '''
                     for i in range(self.kernel_size):
                         for w in range(self.kernel_size):
                             real_kernel_delta[i,w] += np.sum(curr_mod_number_kernel[self.templ_modified_kernel == i * self.kernel_size + w])
-
+                    '''
                     kernel_delta[k,c,:,:] = real_kernel_delta
             #Updating weights and biases
             summed_delta_for_biases = summed_delta.transpose(2,0,1)
