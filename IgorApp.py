@@ -191,10 +191,7 @@ if PROJECT_NUMBER == 2:
     plt.show()
 if PROJECT_NUMBER == 3:   
     #test
-    templ_mod_kernel = np.array([[-1,-1,0,1,2,-1,3],[-1,-1,0,-1,1,2,3],[-1,0,1,2,3,-1,-1]],dtype=float)
-    kernel = np.array([[0.1,0.3],[-0.2,-0.4]],dtype=float)
-    flat_kernel = kernel.flatten()
-    templ_kernel = np.array([[0,1],[2,3]],dtype=float)
-    print(templ_mod_kernel,kernel,templ_kernel)
-    templ_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)] = flat_kernel[templ_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)].astype(int)]
-    print(templ_mod_kernel)
+    ar = np.array([[1],[2],[3],[4]])
+    print(ar,ar.shape)
+    ar = np.tile(ar,(2,1))
+    print(ar)

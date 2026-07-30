@@ -173,35 +173,55 @@ class Conv2D:
 
     def Forward(self, inputs):
         '''inputs->outputs'''
+        #trzeba dac padding tutaj jeszcze - inputs
+        padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels))
+        temp_inp = inputs.copy()
+        padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
+        inputs = padded_inputs
+
         self.remInputs = inputs
         self.batch_size = inputs.shape[0]
         self.output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels))
+        #inputs = (batch_size, x,x,channels)
+        #Flattened one channel of input
+        shap = inputs.shape
+        inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
+        inputs = np.transpose(inputs,(0,2,1))#(batch_size,channels,x*x)
+        inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
+        inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
+
+        batched_mod_kernels = np.expand_dims(self.mod_kernels,axis=0)#(1,num_of_kernels,channels,o*o,x*x)
+        batched_mod_kernels = np.tile(batched_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,o*o,x*x)
+
+        #Calculating one channel of output
+        output = np.matmul(self.mod_kernels,inputs) #(batch_size,num_of_kernels,channels,o*o,x*x)@(batch_size,1,channels,x*x,1) = (batch_size,num_of_kernels,channels,o*o,1)
+
+        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
+        output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
+        output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
+
+        self.output = output.copy()
         for img_num in range(self.batch_size):
             #For each image
-            output_img_total = np.zeros(shape=(self.output_size_1d,self.output_size_1d,self.num_of_kernels)) #The entire image with all new channels 
-            for k in range(self.num_of_kernels):
-                #For each channel of output
-                output_img = np.zeros(shape=(self.output_size_1d,self.output_size_1d)) 
-                for c in range(self.channels):
-                    #For each channel of input
+            '''
+            #inputs = (batch_size, x,x,channels)
+            #Flattened one channel of input
+            tmp_img = inputs[img_num,:,:,:]#(x,x,channels)
+            shap = tmp_img.shape
+            tmp_img = np.reshape(tmp_img,newshape=(shap[0]*shap[1],shap[2])) #(x*x,channels)
+            tmp_img = tmp_img.T
+            tmp_img = np.expand_dims(tmp_img,axis=2)#(channels,x*x,1)
+            tmp_img = np.expand_dims(tmp_img,axis=0)#(1,channels,x*x,1)
 
-                    #Flattened one channel of input
-                    tmp_img_1d = inputs[img_num,:,:,c]
-                    tmp_img_1d = tmp_img_1d.flatten()
+            #Calculating one channel of output
+            output_image = np.matmul(self.mod_kernels,tmp_img) #(num_of_kernels,channels,o*o,x*x)@(1,channels,x*x,1) = (num_of_kernels,channels,o*o,1)
 
-                    
-                    '''
-                    niepotrzebne
-                    for c in range(self.kernel_size):
-                        for w in range(self.kernel_size):
-                            curr_mod_kernel[curr_mod_kernel == c * self.kernel_size + w + 1] = curr_kernel_1_channel[c,w]
-                    '''
-                    #Calculating one channel of output
-                    one_channel_output_image_1d = self.mod_kernels[k,c,:,:] @ tmp_img_1d
-                    one_channel_output_image = np.reshape(one_channel_output_image_1d, newshape=(self.output_size_1d,self.output_size_1d))
-                    output_img = output_img + one_channel_output_image
-                output_img_total[:,:,k] = output_img.copy()
-            self.output[img_num,:,:,:] = output_img_total.copy()
+            output_image = np.reshape(output_image, newshape=(self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(num_of_kernels,channels,o,o)
+            output_image = np.sum(output_image,axis=1)#(num_of_kernels,o,o)
+            output_image = np.transpose(output_image,(1,2,0))#(o,o,num_of_kernels)
+
+            self.output[img_num,:,:,:] = output_image.copy()
+            '''
         for b in range(self.num_of_kernels):
             self.output[:,:,:,b] += self.biases[b,:,:]
         self.S = self.output.copy()
