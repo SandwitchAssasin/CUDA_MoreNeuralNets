@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 2
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],

@@ -182,19 +182,22 @@ class Conv2D:
         self.batch_size = inputs.shape[0]
         self.output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels))
         #inputs = (batch_size, x,x,channels)
-        #Flattened one channel of input
+        
+        #Preparing inputs
         shap = inputs.shape
         inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
         inputs = np.transpose(inputs,(0,2,1))#(batch_size,channels,x*x)
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
         inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
 
+        #Preparing modified kernels' shape
         batched_mod_kernels = np.expand_dims(self.mod_kernels,axis=0)#(1,num_of_kernels,channels,o*o,x*x)
         batched_mod_kernels = np.tile(batched_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,o*o,x*x)
 
-        #Calculating one channel of output
+        #Calculating outputs
         output = np.matmul(self.mod_kernels,inputs) #(batch_size,num_of_kernels,channels,o*o,x*x)@(batch_size,1,channels,x*x,1) = (batch_size,num_of_kernels,channels,o*o,1)
 
+        #Finishing outputs
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
@@ -255,40 +258,36 @@ class Conv2D:
             summed_inputs = np.sum(self.remInputs,axis=0) #(x,x,c)
 
             kernel_delta = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))
-            for k in range(self.num_of_kernels):
-                one_kernel_delta = summed_delta[:,:,k] #(self.kernel_size,self.kernel_size) <=> (k,k)
-                one_kernel_delta = one_kernel_delta.flatten() #(k*k)
-                one_kernel_delta = np.expand_dims(one_kernel_delta,axis=1)#(k*k,1)
-                one_kernel_delta = np.expand_dims(one_kernel_delta,axis=0)#(1,k*k,1)
 
-                #tylko dol
-                flattened_input = np.reshape(summed_inputs,newshape=((self.input_size + 2*self.padding)*(self.input_size + 2*self.padding),self.channels)) #(x*x,c)
-                flattened_input = np.expand_dims(flattened_input,axis=0) #(1,x*x,c)
-                flattened_input = np.transpose(flattened_input,axes=(2,1,0)) #(c,x*x,1)
-                curr_mod_number_kernel = np.matmul(one_kernel_delta,flattened_input) #(1,k*k,1) @ (c,x*x,1) = (c,k*k,x*x)
+            #Preparing delta shape
+            tmp_kernel_delta = summed_delta #(self.kernel_size,self.kernel_size, num_of_kernels) <=> (k,k,num_of_kernels)
+            tmp_kernel_delta = np.reshape(tmp_kernel_delta,newshape=(self.output_size_1d*self.output_size_1d, self.num_of_kernels)) #(o*o,num_of_kernels)
+            tmp_kernel_delta = np.expand_dims(tmp_kernel_delta,axis=1)#(o*o,1,num_of_kernels)
+            tmp_kernel_delta = np.expand_dims(tmp_kernel_delta,axis=0)#(1,o*o,1,num_of_kernels)
+            tmp_kernel_delta = np.transpose(tmp_kernel_delta,axes=(3,0,1,2))#(num_of_kernels,1,o*o,1)
 
-                tmp_templ_mod_kernel = self.templ_modified_kernel.copy()
-                tmp_templ_mod_kernel = np.tile(tmp_templ_mod_kernel,(self.channels,1,1))
-                kernel_raw_delta = curr_mod_number_kernel[np.isin(tmp_templ_mod_kernel,self.templ_kernel)]
-                kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(self.channels,self.templ_modified_kernel.shape[0],self.kernel_size*self.kernel_size)) #(c,o*o,k*k)
-                kernel_raw_delta = np.sum(kernel_raw_delta,axis=1)#(c,k*k)
-                kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(self.channels,self.kernel_size,self.kernel_size))#(c,k,k)
+            #Preparing input shape
+            modified_input = np.reshape(summed_inputs,newshape=((self.input_size + 2*self.padding)*(self.input_size + 2*self.padding),self.channels)) #(x*x,c)
+            modified_input = np.expand_dims(modified_input,axis=0) #(1,x*x,c)
+            modified_input = np.expand_dims(modified_input,axis=0) #(1,1,x*x,c)
+            modified_input = np.tile(modified_input,(self.num_of_kernels,1,1,1))#(num_of_kernels,1,x*x,c)
+            modified_input = np.transpose(modified_input,axes=(0,3,1,2)) #(num_of_kernels,c,1,x*x)
 
-                kernel_delta[k,:,:,:] = kernel_raw_delta
-                '''
-                for c in range(self.channels):
-                    flattened_one_channel_input = np.expand_dims(summed_inputs[:,:,c].flatten(),axis=0)
-                    curr_mod_number_kernel = one_kernel_delta@flattened_one_channel_input
+            #Calculating delta for modified kernel
+            curr_mod_number_kernel_delta = np.matmul(tmp_kernel_delta,modified_input) #(num_of_kernels,1,o*o,1) @ (num_of_kernels,c,1,x*x) = (num_of_kernels,c,o*o,x*x)
 
-                    
-                    delta = np.zeros(shape = 4)
-                    kernel_raw_delta = curr_mod_number_kernel[np.isin(self.templ_modified_kernel,self.templ_kernel)]
-                    kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(curr_mod_number_kernel.shape[0],self.kernel_size*self.kernel_size)) #(o*o,k*k)
-                    kernel_raw_delta = np.sum(kernel_raw_delta,axis=0)#(k*k)
-                    kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(self.kernel_size,self.kernel_size))#(k,k)
+            #Calculating normal kernel delta via modified kernel delta
+            tmp_templ_mod_kernel = self.templ_modified_kernel.copy()
+            tmp_templ_mod_kernel = np.expand_dims(tmp_templ_mod_kernel,0)
+            tmp_templ_mod_kernel = np.expand_dims(tmp_templ_mod_kernel,0)
+            tmp_templ_mod_kernel = np.tile(tmp_templ_mod_kernel,(self.num_of_kernels,self.channels,1,1))
+            kernel_raw_delta = curr_mod_number_kernel_delta[np.isin(tmp_templ_mod_kernel,self.templ_kernel)]
+            kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(self.num_of_kernels,self.channels,self.templ_modified_kernel.shape[0],self.kernel_size*self.kernel_size)) #(num_of_kernels,c,o*o,k*k)
+            kernel_raw_delta = np.sum(kernel_raw_delta,axis=2)#(num_of_kernels,c,k*k)
+            kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(num_of_kernels,c,k,k)
 
-                    kernel_delta[k,c,:,:] = kernel_raw_delta
-                '''
+            kernel_delta = kernel_raw_delta
+
             #Updating weights and biases
             summed_delta_for_biases = summed_delta.transpose(2,0,1)
             self.kernels = self.kernels - learning_rate*kernel_delta
