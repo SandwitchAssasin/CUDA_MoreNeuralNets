@@ -5,17 +5,10 @@ import copy
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 def Sigmoid(X):
-    shap = X.shape
-    lX = X.flatten()
-    S = np.zeros(shape=lX.shape)
-    for i in range(0,len(lX)):
-        x = lX[i]
-        if x >= 0:
-            S[i] = 1/(1+math.exp(-x))
-        else:
-            S[i] = math.exp(x)/(1+math.exp(x))
-    S = S.reshape(shap)
-    return S
+    S = X.copy()
+    X[S >= 0] = 1/(1 + np.exp(-1*X[S >= 0]))
+    X[S < 0] = np.exp(X[S < 0])/(1+np.exp(X[S < 0]))
+    return X
 def SigmoidDer(X):
     S = Sigmoid(X)*(1-Sigmoid(X))
     return S 
@@ -376,6 +369,7 @@ class BatchNormalization:
 
 
         self.S = None
+        self.debugBool = True
 
     def Forward(self, inputs):
         self.remInputs = inputs
@@ -403,6 +397,9 @@ class BatchNormalization:
             self.normalized_x = (inputs - self.running_means)/np.sqrt(self.running_vars + self.epsilon)
             self.outputs = self.gammas * self.normalized_x + self.biases
             self.S = self.outputs
+        if (self.outputs > 1000).any() and self.debugBool:
+            print(self.remInputs,self.outputs)
+            self.debugBool = False
         return self.outputs
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
@@ -605,7 +602,6 @@ class Model:
                     batch = []
             for batch in batches:
                 batch_count = batch_count + 1
-
                 for i in range(0, self.size):
                     self.layers[i].batch_size = len(batch)
                 self.Backward(batch)
