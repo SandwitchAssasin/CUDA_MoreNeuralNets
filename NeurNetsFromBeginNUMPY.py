@@ -225,18 +225,35 @@ class Conv2D:
     def Backward(self):
         '''Calculates the delta for the layer in back'''
         next_delta = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels))
-        for img_num in range(self.batch_size):
-            for nc in range(self.num_of_kernels):
-                curr_nc_delta = self.delta[img_num,:,:,nc] #(o,o)
-                curr_nc_delta = curr_nc_delta.flatten() #(o*o)
-                curr_nc_delta = np.expand_dims(curr_nc_delta,axis=1) #(o*o,1)
-                curr_nc_delta = np.expand_dims(curr_nc_delta,axis=0) #(1,o*o,1)
-                #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
-                transp_mod_kernels = np.transpose(self.mod_kernels[nc,:,:,:],axes=(0,2,1))#(channels,x*x,o*o)
+        curr_nc_delta = self.delta #(batch_size,o,o,num_of_kernels)
+        curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.batch_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels)) #(batch_size,o*o,num_of_kernels)
+        curr_nc_delta = np.expand_dims(curr_nc_delta,axis=2) #(batch_size,o*o,1,num_of_kernels)
+        curr_nc_delta = np.expand_dims(curr_nc_delta,axis=1) #(batch_size,1,o*o,1,num_of_kernels)
+        curr_nc_delta = np.transpose(curr_nc_delta,axes=(0,4,1,2,3)) #(batch_size,num_of_kernels,1,o*o,1)
+        #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
+        transp_mod_kernels = np.transpose(self.mod_kernels,axes=(0,1,3,2))#(num_of_kernels,channels,x*x,o*o)
+        transp_mod_kernels = np.expand_dims(transp_mod_kernels,axis=0)#(1,num_of_kernels,channels,x*x,o*o)
+        transp_mod_kernels = np.tile(transp_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,x*x,o*o)
 
-                curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(channels,x*x,o*o)@(1,o*o,1) = (channels,x*x,1)
-                curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(channels,x,x)
-                next_delta[img_num,:,:,nc] = np.sum(curr_nc_next_delta,axis=0)
+        curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(batch_size,num_of_kernels,channels,x*x,o*o)@(batch_size,num_of_kernels,1,o*o,1) = (batch_size,num_of_kernels,channels,x*x,1)
+        curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.batch_size,self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(batch_size,num_of_kernels,channels,x,x)
+        curr_nc_next_delta = np.transpose(curr_nc_next_delta,axes=(0,1,3,4,2)) #(batch_size,num_of_kernels,x,x,channels)
+        next_delta = np.sum(curr_nc_next_delta,axis=1)
+        '''
+        for img_num in range(self.batch_size):
+            curr_nc_delta = self.delta[img_num,:,:,:] #(o,o,num_of_kernels)
+            curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.output_size_1d*self.output_size_1d,self.num_of_kernels)) #(o*o,num_of_kernels)
+            curr_nc_delta = np.expand_dims(curr_nc_delta,axis=1) #(o*o,1,num_of_kernels)
+            curr_nc_delta = np.expand_dims(curr_nc_delta,axis=0) #(1,o*o,1,num_of_kernels)
+            curr_nc_delta = np.transpose(curr_nc_delta,axes=(3,0,1,2)) #(num_of_kernels,1,o*o,1)
+            #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
+            transp_mod_kernels = np.transpose(self.mod_kernels,axes=(0,1,3,2))#(num_of_kernels,channels,x*x,o*o)
+
+            curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(num_of_kernels,channels,x*x,o*o)@(num_of_kernels,1,o*o,1) = (num_of_kernels,channels,x*x,1)
+            curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(num_of_kernels,channels,x,x)
+            curr_nc_next_delta = np.transpose(curr_nc_next_delta,axes=(0,2,3,1)) #(num_of_kernels,x,x,channels)
+            next_delta[img_num,:,:,:] = np.sum(curr_nc_next_delta,axis=0)
+        '''
         return next_delta
     def Learn(self, learning_rate):
         if self.delta is None:
@@ -587,7 +604,6 @@ class Model:
                     batches.append(batch.copy())
                     batch = []
             for batch in batches:
-                print(batch_count)
                 batch_count = batch_count + 1
 
                 for i in range(0, self.size):
