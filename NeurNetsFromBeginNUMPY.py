@@ -5,10 +5,11 @@ import copy
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 def Sigmoid(X):
-    S = X.copy()
-    X[S >= 0] = 1/(1 + np.exp(-1*X[S >= 0]))
-    X[S < 0] = np.exp(X[S < 0])/(1+np.exp(X[S < 0]))
-    return X
+    shap = X.shape
+    lX = X.flatten()
+    S = 1/(1+np.exp(-lX))
+    S = S.reshape(shap)
+    return S
 def SigmoidDer(X):
     S = Sigmoid(X)*(1-Sigmoid(X))
     return S 
@@ -148,7 +149,7 @@ class Conv2D:
                 self.templ_modified_kernel[i*self.output_size_1d+j,:] = templ_small_kernel
         #Making kernels and biases
         self.kernels = np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
-        self.biases = np.zeros(shape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d))
+        self.biases = np.zeros(shape=(self.num_of_kernels))
         #Making mod kernels
         self.mod_kernels = np.full((self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=int) 
         for k in range(self.num_of_kernels):
@@ -197,7 +198,7 @@ class Conv2D:
 
         self.output = output.copy()
         for b in range(self.num_of_kernels):
-            self.output[:,:,:,b] += self.biases[b,:,:]
+            self.output[:,:,:,b] += self.biases[b]
         self.S = self.output.copy()
         match self.activation:
             case 'linear':
@@ -300,6 +301,7 @@ class Conv2D:
 
             #Updating weights and biases
             summed_delta_for_biases = summed_delta.transpose(2,0,1)
+            summed_delta_for_biases = np.sum(summed_delta_for_biases,axis=(1,2))
             self.kernels = self.kernels - learning_rate*kernel_delta
             self.biases = self.biases - learning_rate*summed_delta_for_biases
 '''
@@ -558,17 +560,17 @@ class Model:
         #Error---------------------------------------
         
         #SquaredError
-        '''
+        
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
         er_delta = er_delta
-        '''
         
+        '''
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
-        
+        '''
         #Calculating deltas of layers----------------
 
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)

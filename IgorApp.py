@@ -13,18 +13,18 @@ if PROJECT_NUMBER == 0:
     for dt in databs:
         dt[1] = [dt[1]]
 
-    l1_2 = NeurNFN.Dense(10,'sigmoid')
+    l1_2 = NeurNFN.Dense(10,'linear')
+    ld1 = NeurNFN.Sigmoid_L()
     l2_2 = NeurNFN.Dense(15,'linear')
-    lds = NeurNFN.BatchNormalization()
-    ld2s = NeurNFN.LeakyReLU_L(0.1)
+    ld2 = NeurNFN.Sigmoid_L()
     l3_2 = NeurNFN.Dense(15,'linear')
-    ld = NeurNFN.BatchNormalization()
-    ld2 = NeurNFN.LeakyReLU_L(0.1)
-    l4_2 = NeurNFN.Dense(1,'sigmoid')
-    lay = [l1_2,l2_2,lds,ld2s,l3_2,ld,ld2, l4_2]
+    ld3 = NeurNFN.Sigmoid_L()
+    l4_2 = NeurNFN.Dense(1,'linear')
+    ld4 = NeurNFN.Sigmoid_L()
+    lay = [l1_2,ld1,l2_2,ld2,l3_2,ld3, l4_2,ld4]
 
     m = NeurNFN.Model(2, lay)
-    m.Train(databs,epochs = 3000, learning_rate = 0.15, batch_size=8)
+    m.Train(databs,epochs = 6000, learning_rate = 0.06, batch_size=8)
     plt.subplot(1,2,1)
     for data in databs:
         colr = 'blue'
@@ -34,11 +34,11 @@ if PROJECT_NUMBER == 0:
     plt.subplot(1,2,2)
     X = np.linspace(-1,5,1000)
     Y = np.random.uniform(0,4.5,1000)
+    print('K',type(Y))
     c = []
     for cint in range(0,1000):
-        c.append(m.Forward((X[cint],Y[cint])))
-
-    plt.scatter(X,Y,c=c,cmap='coolwarm')
+        c.append(m.Forward((X[cint],Y[cint])).get())
+    plt.scatter(X.get(),Y.get(),c=c,cmap='coolwarm')
     plt.show()
 
 if PROJECT_NUMBER == 1:
@@ -176,7 +176,7 @@ if PROJECT_NUMBER == 2:
     lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain,epochs = 5, learning_rate = 0.002, batch_size=51)
+    m2.Train(dataTrain,epochs = 5, learning_rate = 0.02, batch_size=51)
 
     ratio = 0
     for d in dataTest:
