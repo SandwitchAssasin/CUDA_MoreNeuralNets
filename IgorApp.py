@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 
-PROJECT_NUMBER = 2
+PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -165,11 +165,11 @@ if PROJECT_NUMBER == 2:
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
     '''
     
-    l1 = NeurNFN.Conv2D(10,3,0,2,'linear')
+    l1 = NeurNFN.Conv2D(100,3,0,2,'linear')
     lf1 = NeurNFN.Sigmoid_L()
-    l2 = NeurNFN.Conv2D(10,3,0,2,'linear')
+    l2 = NeurNFN.Conv2D(100,3,0,2,'linear')
     lf2 = NeurNFN.Sigmoid_L()
-    l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
+    l3 = NeurNFN.Conv2D(100,3,0,2,'linear')
     lf3 = NeurNFN.Sigmoid_L()
     lf = NeurNFN.Flatten()
     l4 = NeurNFN.Dense(10,'softmax')
@@ -202,14 +202,24 @@ if PROJECT_NUMBER == 2:
     plt.show()
 if PROJECT_NUMBER == 3:   
     #test
-    templ_mod_kernel = np.array([[-1,-1,0,1,-1,2,3],[-1,0,1,2,3,-1,-1],[0,1,-1,-1,2,3,-1]])
-    templ_mod_kernel = np.tile(templ_mod_kernel,(2,1,1))
-    print(templ_mod_kernel)
-    templ_kernel = np.array([0,1,2,3])
-    flat_mod_kernel = np.array([[[0.1,0.3,-0.5,0.7,0.1,0.2,0.3],[1,1,1,1,1,1,1],[2,2,2,2,2,2,2]],[[0.1,0.3,-0.5,0.7,0.1,0.2,0.3],[1,1,1,1,1,1,1],[2,2,2,2,2,2,2]]])
-    delta = np.zeros(shape = 4)
-    print(flat_mod_kernel,delta)
-    kernel_raw_delta = flat_mod_kernel[np.isin(templ_mod_kernel,templ_kernel)]
-    kernel_raw_delta = np.reshape(kernel_raw_delta,newshape=(2,3,4))
-    kernel_delta = np.sum(kernel_raw_delta,axis=0)
-    print(kernel_delta)
+    vector_pow = np.RawKernel(r'''
+    extern "C" __global__
+    void vector_pow(const float* X, int size, float* Y){
+        int i = blockDim.x * blockIdx.x + threadIdx.x;
+        if (i < size){
+            double d = 2.0;
+            Y[i] += d;
+        }
+    }   
+    ''', 'vector_pow')
+    threads_per_block = 100
+    blocks = (400 + threads_per_block - 1)//threads_per_block
+    ar = np.array([5,10,6,7],dtype=np.float64)
+    bar = np.empty_like(ar)
+    print(threads_per_block,blocks)
+    try:
+        vector_pow((blocks,),(threads_per_block,),(ar,400,bar))
+    except Exception as e:
+        print(e)
+    np.cuda.Stream.null.synchronize()
+    print(bar)

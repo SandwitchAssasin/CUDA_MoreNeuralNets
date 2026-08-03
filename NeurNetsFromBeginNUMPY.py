@@ -151,20 +151,26 @@ class Conv2D:
         self.kernels = np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
         self.biases = np.zeros(shape=(self.num_of_kernels))
         #Making mod kernels
+        '''
         self.mod_kernels = np.full((self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=int) 
+
+
         for k in range(self.num_of_kernels):
             for c in range(self.channels):
-                curr_kernel_1_channel = self.kernels[k,c,:,:]
+                self.mod_kernels[k,c,:,:] = self.turnKernelIntoModKernel(self.kernels[k,c,:,:])
+        '''
+    def turnKernelIntoModKernel(self,K):
+        curr_kernel_1_channel = K
 
-                curr_mod_kernel = self.templ_modified_kernel.copy()
+        curr_mod_kernel = self.templ_modified_kernel.copy()
 
-                flat_kernel = curr_kernel_1_channel.flatten()
-                curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)] = flat_kernel[curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)].astype(int)]
+        flat_kernel = curr_kernel_1_channel.flatten()
+        curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)] = flat_kernel[curr_mod_kernel[np.isin(curr_mod_kernel,self.templ_kernel)].astype(int)]
 
-                curr_mod_kernel[curr_mod_kernel == -1] = 0
-                curr_mod_kernel = curr_mod_kernel.astype(float)
-                self.mod_kernels[k,c,:,:] = curr_mod_kernel
-
+        curr_mod_kernel[curr_mod_kernel == -1] = 0
+        curr_mod_kernel = curr_mod_kernel.astype(float)
+        mod_kernel = curr_mod_kernel
+        return mod_kernel
     def Forward(self, inputs):
         '''inputs->outputs'''
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels))
@@ -184,12 +190,16 @@ class Conv2D:
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
         inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
 
+        output = np.zeros(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d,1)
         #Preparing modified kernels' shape
-        batched_mod_kernels = np.expand_dims(self.mod_kernels,axis=0)#(1,num_of_kernels,channels,o*o,x*x)
-        batched_mod_kernels = np.tile(batched_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,o*o,x*x)
+        for n in range(self.num_of_kernels):
+            for c in range(self.channels):
+                mod_kernel = self.turnKernelIntoModKernel(self.kernels[n,c,:,:])
+                batched_mod_kernels = np.expand_dims(self.mod_kernels,axis=0)#(1,1,1,o*o,x*x)
+                batched_mod_kernels = np.tile(batched_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,1,1,o*o,x*x)
 
-        #Calculating outputs
-        output = np.matmul(self.mod_kernels,inputs) #(batch_size,num_of_kernels,channels,o*o,x*x)@(batch_size,1,channels,x*x,1) = (batch_size,num_of_kernels,channels,o*o,1)
+                #Calculating outputs
+                output[:,n,c,:,:] = np.matmul(mod_kernel,inputs[:,:,c,:,:]) #(batch_size,1,1,o*o,x*x)@(batch_size,1,1,x*x,1) = (batch_size,1,1,o*o,1)
 
         #Finishing outputs
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
@@ -233,21 +243,6 @@ class Conv2D:
         curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.batch_size,self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(batch_size,num_of_kernels,channels,x,x)
         curr_nc_next_delta = np.transpose(curr_nc_next_delta,axes=(0,1,3,4,2)) #(batch_size,num_of_kernels,x,x,channels)
         next_delta = np.sum(curr_nc_next_delta,axis=1)
-        '''
-        for img_num in range(self.batch_size):
-            curr_nc_delta = self.delta[img_num,:,:,:] #(o,o,num_of_kernels)
-            curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.output_size_1d*self.output_size_1d,self.num_of_kernels)) #(o*o,num_of_kernels)
-            curr_nc_delta = np.expand_dims(curr_nc_delta,axis=1) #(o*o,1,num_of_kernels)
-            curr_nc_delta = np.expand_dims(curr_nc_delta,axis=0) #(1,o*o,1,num_of_kernels)
-            curr_nc_delta = np.transpose(curr_nc_delta,axes=(3,0,1,2)) #(num_of_kernels,1,o*o,1)
-            #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
-            transp_mod_kernels = np.transpose(self.mod_kernels,axes=(0,1,3,2))#(num_of_kernels,channels,x*x,o*o)
-
-            curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(num_of_kernels,channels,x*x,o*o)@(num_of_kernels,1,o*o,1) = (num_of_kernels,channels,x*x,1)
-            curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(num_of_kernels,channels,x,x)
-            curr_nc_next_delta = np.transpose(curr_nc_next_delta,axes=(0,2,3,1)) #(num_of_kernels,x,x,channels)
-            next_delta[img_num,:,:,:] = np.sum(curr_nc_next_delta,axis=0)
-        '''
         return next_delta
     def Learn(self, learning_rate):
         if self.delta is None:
