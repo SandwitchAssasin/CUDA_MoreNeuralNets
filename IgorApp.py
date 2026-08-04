@@ -204,22 +204,32 @@ if PROJECT_NUMBER == 3:
     #test
     vector_pow = np.RawKernel(r'''
     extern "C" __global__
-    void vector_pow(const float* X, int size, float* Y){
-        int i = blockDim.x * blockIdx.x + threadIdx.x;
-        if (i < size){
-            double d = 2.0;
-            Y[i] += d;
+    void vector_pow(const double* A, const double* B, double* C, int n, int m, int k){
+        int row = blockDim.y * blockIdx.y + threadIdx.y;
+        int col = blockDim.x * blockIdx.x + threadIdx.x;
+        int third_dim = blockIdx.z;
+        if(row < n && col < k && third_dim < 2){
+            double sum = 0.0;
+            for(int i =0; i < m; i++){
+                sum += A[third_dim * m * n + row * m + i] * B[third_dim * k * m + i * n + col];
+            }
+            C[third_dim * k * n + row * k + col] = sum;
         }
     }   
     ''', 'vector_pow')
-    threads_per_block = 100
-    blocks = (400 + threads_per_block - 1)//threads_per_block
-    ar = np.array([5,10,6,7],dtype=np.float64)
-    bar = np.empty_like(ar)
-    print(threads_per_block,blocks)
+    block = (16,16,1)
+    N, M, K = 2, 2, 2
+    grid = (math.ceil(N/block[0]),math.ceil(K/block[1]),2)
+    a = np.array([[[5,3],[2,1]],[[5,3],[2,1]]],dtype=np.float64)
+    b = np.array([[[1,19],[0,2]],[[1,-1],[0,2]]],dtype=np.float64)
+    c = np.zeros_like(a)
+    print(block,grid)
+    #Dziala na 3D tensorach, trzeba wiec wpierw reshape-owac
     try:
-        vector_pow((blocks,),(threads_per_block,),(ar,400,bar))
+        vector_pow(grid,block,(a,b,c,2,2,2))
     except Exception as e:
         print(e)
     np.cuda.Stream.null.synchronize()
-    print(bar)
+    print(a)
+    print(b)
+    print(c)
