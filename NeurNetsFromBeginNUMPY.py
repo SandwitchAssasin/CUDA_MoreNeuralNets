@@ -191,6 +191,7 @@ class Conv2D:
         inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
 
         output = np.zeros(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d,1)
+        '''
         #Preparing modified kernels' shape
         for n in range(self.num_of_kernels):
             for c in range(self.channels):
@@ -200,7 +201,7 @@ class Conv2D:
 
                 #Calculating outputs
                 output[:,n,c,:,:] = np.matmul(mod_kernel,inputs[:,:,c,:,:]) #(batch_size,1,1,o*o,x*x)@(batch_size,1,1,x*x,1) = (batch_size,1,1,o*o,1)
-
+        '''
         #Finishing outputs
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)

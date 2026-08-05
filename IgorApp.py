@@ -202,6 +202,7 @@ if PROJECT_NUMBER == 2:
     plt.show()
 if PROJECT_NUMBER == 3:   
     #test
+    #Tylko dla batch_size == 2!!!!!!!
     vector_pow = np.RawKernel(r'''
     extern "C" __global__
     void vector_pow(const double* A, const double* B, double* C, int n, int m, int k){
@@ -223,13 +224,52 @@ if PROJECT_NUMBER == 3:
     a = np.array([[[5,3],[2,1]],[[5,3],[2,1]]],dtype=np.float64)
     b = np.array([[[1,19],[0,2]],[[1,-1],[0,2]]],dtype=np.float64)
     c = np.zeros_like(a)
-    print(block,grid)
     #Dziala na 3D tensorach, trzeba wiec wpierw reshape-owac
     try:
         vector_pow(grid,block,(a,b,c,2,2,2))
     except Exception as e:
         print(e)
+
+    templ_mod_kernel = np.array([[-1,-1,0,1,2,3,-1],[-1,0,-1,1,2,3,-1],[0,-1,-1,1,2,-1,3]],dtype=np.int32)
+    templ_kernel = np.array([[0,1],[2,3]],dtype=np.int32)
+    kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=np.float64)
+    output = np.zeros(shape=(2,3,7), dtype=np.float64)
+
+    print(templ_mod_kernel,templ_kernel,kernels)
+    print(kernels.shape, kernels.dtype)
+    print(templ_mod_kernel.shape, templ_mod_kernel.dtype)
+    print(output.shape, output.dtype)
+    func = np.RawKernel(r'''
+    __device__ void kernel_to_mod_kernel(double* kernel, int* templ_mod_kernel, double* mod_kernel, int k_size, int i_sq_size, int o_sq_size){
+        int row = blockDim.y * blockIdx.y + threadIdx.y;
+        int col = blockDim.x * blockIdx.x + threadIdx.x;
+
+        int pos = row * o_sq_size + col;
+        if(col < o_sq_size && row < i_sq_size){
+            if(templ_mod_kernel[row * o_sq_size + col] == -1){
+                mod_kernel[pos] = 0.0;
+            }
+            else{
+                mod_kernel[pos] = kernel[templ_mod_kernel[pos]];
+            }
+        }
+    }
+    extern "C" __global__ 
+    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int kernel_batch_size){
+        int third_dim = blockIdx.z;
+        if(third_dim < kernel_batch_size){
+            double* kernel = kernels + third_dim*k_size*k_size;
+            double* part_of_output = output + third_dim*i_sq_size*o_sq_size;
+            kernel_to_mod_kernel(kernel, templ_mod_kernel, part_of_output, k_size, i_sq_size, o_sq_size);
+        }
+    }
+    ''', 'func')
+    block = (16,16,1)
+    grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2)
+    try:
+        func(grid,block,(kernels,templ_mod_kernel,output,np.int32(2),np.int32(3),np.int32(7)))
+    except Exception as e:
+        print(e)
     np.cuda.Stream.null.synchronize()
-    print(a)
-    print(b)
-    print(c)
+    print(output)
+
