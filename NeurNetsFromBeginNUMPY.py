@@ -190,7 +190,42 @@ class Conv2D:
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
         inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
 
-        output = np.zeros(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d,1)
+        output = np.zeros(shape=(self.num_of_kernels, self.output_size_1d*self.output_size_1d, self.batch_size*self.channels))
+        func = np.RawKernel(r'''
+        extern "C" __global__ 
+        void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int N, int channels, double* C){
+            int row = blockDim.y * blockIdx.y + threadIdx.y;
+            int col = blockDim.x * blockIdx.x + threadIdx.x;
+            int third_dim = blockIdx.z;
+
+            double* kernel = kernels + third_dim*channels*k_size*k_size;
+            double* part_of_output = output + third_dim*N*o_sq_size;
+
+            int pos = row * i_sq_size + col;
+            if(col < N && row < o_sq_size && third_dim < num_of_kernels){
+                double sum = 0.0;
+                for(int i =0; i < i_sq_size; i++){
+                    if(templ_mod_kernel[pos] == -1){
+                        mod_k_value = 0.0;
+                    }
+                    else{
+                        mod_k_value = kernel[templ_mod_kernel[pos]];
+                    }
+                    sum += mod_k_value * C[i * N + col];
+                }
+                part_of_output[row * N + col] = sum;
+
+            }
+        }
+        ''', 'func')
+        block = (16,16,1)
+        grid = (math.ceil(self.output_size_1d*self.output_size_1d/block[0]),math.ceil(self.batch_size * self.channels/block[1]),self.num_of_kernels)
+        try:
+            func(grid,block,(self.kernels,self.templ_modified_kernel,output,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels),self.batch_size * self.channels,output))
+            np.cuda.Stream.null.synchronize()
+        except Exception as e:
+            print(e)
+        print(output)
         '''
         #Preparing modified kernels' shape
         for n in range(self.num_of_kernels):

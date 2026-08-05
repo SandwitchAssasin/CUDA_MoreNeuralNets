@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 2
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -235,41 +235,39 @@ if PROJECT_NUMBER == 3:
     kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=np.float64)
     output = np.zeros(shape=(2,3,7), dtype=np.float64)
 
-    print(templ_mod_kernel,templ_kernel,kernels)
-    print(kernels.shape, kernels.dtype)
-    print(templ_mod_kernel.shape, templ_mod_kernel.dtype)
-    print(output.shape, output.dtype)
     func = np.RawKernel(r'''
-    __device__ void kernel_to_mod_kernel(double* kernel, int* templ_mod_kernel, double* mod_kernel, int k_size, int i_sq_size, int o_sq_size){
+    extern "C" __global__ 
+    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int kernel_batch_size, int num_of_kernels, int N, int channels, double* C){
         int row = blockDim.y * blockIdx.y + threadIdx.y;
         int col = blockDim.x * blockIdx.x + threadIdx.x;
-
-        int pos = row * o_sq_size + col;
-        if(col < o_sq_size && row < i_sq_size){
-            if(templ_mod_kernel[row * o_sq_size + col] == -1){
-                mod_kernel[pos] = 0.0;
-            }
-            else{
-                mod_kernel[pos] = kernel[templ_mod_kernel[pos]];
-            }
-        }
-    }
-    extern "C" __global__ 
-    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int kernel_batch_size){
         int third_dim = blockIdx.z;
-        if(third_dim < kernel_batch_size){
-            double* kernel = kernels + third_dim*k_size*k_size;
-            double* part_of_output = output + third_dim*i_sq_size*o_sq_size;
-            kernel_to_mod_kernel(kernel, templ_mod_kernel, part_of_output, k_size, i_sq_size, o_sq_size);
+
+        double* kernel = kernels + third_dim*channels*k_size*k_size;
+        double* part_of_output = output + third_dim*N*o_sq_size;
+
+        int pos = row * i_sq_size + col;
+        if(col < N && row < o_sq_size && third_dim < num_of_kernels){
+            double sum = 0.0;
+            for(int i =0; i < i_sq_size; i++){
+                if(templ_mod_kernel[pos] == -1){
+                    mod_k_value = 0.0;
+                }
+                else{
+                    mod_k_value = kernel[templ_mod_kernel[pos]];
+                }
+                sum += mod_k_value * C[i * N + col];
+            }
+            part_of_output[row * N + col] = sum;
+
         }
     }
     ''', 'func')
     block = (16,16,1)
     grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2)
     try:
-        func(grid,block,(kernels,templ_mod_kernel,output,np.int32(2),np.int32(3),np.int32(7)))
+        func(grid,block,(kernels,templ_mod_kernel,output,np.int32(2),np.int32(3),np.int32(7),np.int32(2)))
+        np.cuda.Stream.null.synchronize()
     except Exception as e:
         print(e)
-    np.cuda.Stream.null.synchronize()
-    print(output)
+    print('LO',output)
 
