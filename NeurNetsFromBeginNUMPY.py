@@ -351,8 +351,9 @@ class Conv2D:
             }
         }
         ''', 'func')
-        block = (16,16,1)
-        grid = (math.ceil(self.output_size_1d*self.output_size_1d/block[0]),math.ceil(self.batch_size * self.channels/block[1]),self.num_of_kernels)
+        TILE = 16
+        block = (TILE,TILE,1)
+        grid = (math.ceil(self.output_size_1d*self.output_size_1d/TILE),math.ceil(self.batch_size * self.channels/TILE),self.num_of_kernels*self.channels)
         curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.batch_size))
         try:
             func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,curr_nc_delta))
@@ -703,17 +704,15 @@ class Model:
         #Error---------------------------------------
         
         #SquaredError
-        
+        '''
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
         er_delta = er_delta
-        
         '''
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
-        '''
         #Calculating deltas of layers----------------
 
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
