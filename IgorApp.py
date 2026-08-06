@@ -165,18 +165,18 @@ if PROJECT_NUMBER == 2:
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
     '''
     
-    l1 = NeurNFN.Conv2D(100,3,0,2,'linear')
+    l1 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf1 = NeurNFN.Sigmoid_L()
-    l2 = NeurNFN.Conv2D(100,3,0,2,'linear')
+    l2 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf2 = NeurNFN.Sigmoid_L()
-    l3 = NeurNFN.Conv2D(100,3,0,2,'linear')
+    l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf3 = NeurNFN.Sigmoid_L()
     lf = NeurNFN.Flatten()
     l4 = NeurNFN.Dense(10,'softmax')
     lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain,epochs = 5, learning_rate = 0.02, batch_size=51)
+    m2.Train(dataTrain,epochs = 5, learning_rate = 0.0005, batch_size=51)
 
     ratio = 0
     for d in dataTest:

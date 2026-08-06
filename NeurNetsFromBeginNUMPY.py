@@ -194,33 +194,62 @@ class Conv2D:
         func = np.RawKernel(r'''
         extern "C" __global__ 
         void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
-            int row = blockDim.y * blockIdx.y + threadIdx.y;
-            int col = blockDim.x * blockIdx.x + threadIdx.x;
+            const int TILE = 16;
+            __shared__ double As[TILE][TILE];
+            __shared__ double Bs[TILE][TILE];
+
+            int row = TILE * blockIdx.y + threadIdx.y;
+            int col = TILE * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
 
+            int out_offset = third_dim * N * o_sq_size;
+            double sum = 0.0;
+
             double* kernel = kernels + third_dim*k_size*k_size;
-            double* part_of_output = output + third_dim*N*o_sq_size;
+            double* part_of_output = output + out_offset;
 
-            int pos = row * i_sq_size + col;
-            if(col < N && row < o_sq_size && third_dim < third_D){
-                double sum = 0.0;
-                double mod_k_value = 0.0;
-                for(int i =0; i < i_sq_size; i++){
-                    if(templ_mod_kernel[pos] != -1){
-                        mod_k_value = kernel[templ_mod_kernel[pos]];
+            if (third_dim < third_D){
+                for(int t = 0; t < (i_sq_size+TILE-1)/TILE; t++){
+                    int tiled_col = t*TILE+threadIdx.x;
+                    int pos = row * i_sq_size + tiled_col;
+                    if(row < o_sq_size && tiled_col < i_sq_size){
+                        if(templ_mod_kernel[pos] != -1){
+                            As[threadIdx.y][threadIdx.x] = kernel[templ_mod_kernel[pos]];
+                        }else{
+                            As[threadIdx.y][threadIdx.x] = 0.0;
+                        }
                     }
-                    sum += mod_k_value * C[i * N + col];
-                }
-                part_of_output[row * N + col] = sum;
+                    else{
+                        As[threadIdx.y][threadIdx.x] = 0.0;
+                    }
 
+                    int tiled_row = t*TILE+threadIdx.y;
+                    if(tiled_row < i_sq_size && col < N){
+                        Bs[threadIdx.y][threadIdx.x] = C[tiled_row * N + col];
+                    }
+                    else{
+                        Bs[threadIdx.y][threadIdx.x] = 0.0;
+                    }
+
+                    __syncthreads();
+
+                    for(int i = 0; i <TILE; i++){
+                        sum += As[threadIdx.y][i] * Bs[i][threadIdx.x];
+                    }
+
+                    __syncthreads();
+                }
+                if (row < o_sq_size && col < N){
+                    part_of_output[row * N + col] = sum;
+                }
             }
         }
         ''', 'func')
-        block = (16,16,1)
-        grid = (math.ceil(self.output_size_1d*self.output_size_1d/block[0]),math.ceil(self.batch_size/block[1]),self.num_of_kernels*self.channels)
+        TILE = 16
+        block = (TILE,TILE,1)
+        grid = (math.ceil(self.output_size_1d*self.output_size_1d/TILE),math.ceil(self.batch_size/TILE),self.num_of_kernels*self.channels)
         try:
-            func(grid,block,(self.kernels,self.templ_modified_kernel,output,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,inputs))
-            np.cuda.Stream.null.synchronize()
+            func(grid,block,(self.kernels,self.templ_modified_kernel,output,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),np.int32(self.batch_size),inputs))
         except Exception as e:
             print(e)
         '''
@@ -271,6 +300,67 @@ class Conv2D:
         func = np.RawKernel(r'''
         extern "C" __global__ 
         void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
+            const int TILE = 16;
+            __shared__ double As[TILE][TILE];
+            __shared__ double Bs[TILE][TILE];
+
+            int row = TILE * blockIdx.y + threadIdx.y;
+            int col = TILE * blockIdx.x + threadIdx.x;
+            int third_dim = blockIdx.z;
+
+            int out_offset = third_dim * N * o_sq_size;
+            double sum = 0.0;
+
+            double* kernel = kernels + third_dim*k_size*k_size;
+            double* part_of_output = output + out_offset;
+
+            if (third_dim < third_D){
+                for(int t = 0; t < (o_sq_size+TILE-1)/TILE; t++){
+                    int tiled_col = t*TILE+threadIdx.x;
+                    int pos = row * o_sq_size + tiled_col;
+                    if(row < i_sq_size && tiled_col < o_sq_size){
+                        if(templ_mod_kernel[pos] != -1){
+                            As[threadIdx.y][threadIdx.x] = kernel[templ_mod_kernel[pos]];
+                        }else{
+                            As[threadIdx.y][threadIdx.x] = 0.0;
+                        }
+                    }
+                    else{
+                        As[threadIdx.y][threadIdx.x] = 0.0;
+                    }
+
+                    int tiled_row = t*TILE+threadIdx.y;
+                    if(tiled_row < o_sq_size && col < N){
+                        Bs[threadIdx.y][threadIdx.x] = C[tiled_row * N + col];
+                    }
+                    else{
+                        Bs[threadIdx.y][threadIdx.x] = 0.0;
+                    }
+
+                    __syncthreads();
+
+                    for(int i = 0; i <TILE; i++){
+                        sum += As[threadIdx.y][i] * Bs[i][threadIdx.x];
+                    }
+
+                    __syncthreads();
+                }
+                if (row < i_sq_size && col < N){
+                    part_of_output[row * N + col] = sum;
+                }
+            }
+        }
+        ''', 'func')
+        block = (16,16,1)
+        grid = (math.ceil(self.output_size_1d*self.output_size_1d/block[0]),math.ceil(self.batch_size * self.channels/block[1]),self.num_of_kernels)
+        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.batch_size))
+        try:
+            func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,curr_nc_delta))
+            np.cuda.Stream.null.synchronize()
+        except Exception as e:
+            print(e)
+        '''
+        void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
             int row = blockDim.y * blockIdx.y + threadIdx.y;
             int col = blockDim.x * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
@@ -292,16 +382,6 @@ class Conv2D:
 
             }
         }
-        ''', 'func')
-        block = (16,16,1)
-        grid = (math.ceil(self.output_size_1d*self.output_size_1d/block[0]),math.ceil(self.batch_size * self.channels/block[1]),self.num_of_kernels)
-        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.batch_size))
-        try:
-            func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,curr_nc_delta))
-            np.cuda.Stream.null.synchronize()
-        except Exception as e:
-            print(e)
-        '''
         transp_mod_kernels = np.transpose(self.mod_kernels,axes=(0,1,3,2))#(num_of_kernels,channels,x*x,o*o)
         transp_mod_kernels = np.expand_dims(transp_mod_kernels,axis=0)#(1,num_of_kernels,channels,x*x,o*o)
         transp_mod_kernels = np.tile(transp_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,x*x,o*o)
