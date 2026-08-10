@@ -190,7 +190,7 @@ class Conv2D:
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
         inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
 
-        output = np.zeros(shape=(self.num_of_kernels, self.output_size_1d*self.output_size_1d, self.batch_size*self.channels))
+        output = np.zeros(shape=(self.num_of_kernels*self.channels, self.output_size_1d*self.output_size_1d, self.batch_size))
         func = np.RawKernel(r'''
         extern "C" __global__ 
         void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
@@ -252,18 +252,8 @@ class Conv2D:
             func(grid,block,(self.kernels,self.templ_modified_kernel,output,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),np.int32(self.batch_size),inputs))
         except Exception as e:
             print(e)
-        '''
-        #Preparing modified kernels' shape
-        for n in range(self.num_of_kernels):
-            for c in range(self.channels):
-                mod_kernel = self.turnKernelIntoModKernel(self.kernels[n,c,:,:])
-                batched_mod_kernels = np.expand_dims(self.mod_kernels,axis=0)#(1,1,1,o*o,x*x)
-                batched_mod_kernels = np.tile(batched_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,1,1,o*o,x*x)
-
-                #Calculating outputs
-                output[:,n,c,:,:] = np.matmul(mod_kernel,inputs[:,:,c,:,:]) #(batch_size,1,1,o*o,x*x)@(batch_size,1,1,x*x,1) = (batch_size,1,1,o*o,1)
-        '''
         #Finishing outputs
+        output = np.transpose(output,axes=(2,0,1))#(b_size,num_of_k*channels,o*o)
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
@@ -354,44 +344,16 @@ class Conv2D:
         TILE = 16
         block = (TILE,TILE,1)
         grid = (math.ceil(self.output_size_1d*self.output_size_1d/TILE),math.ceil(self.batch_size * self.channels/TILE),self.num_of_kernels*self.channels)
-        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.batch_size))
+        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,(self.input_size + 2*self.padding)*(self.input_size + 2*self.padding),self.batch_size))#(num_of_k*channels,x^2,batch_size)
         try:
             func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,curr_nc_delta))
             np.cuda.Stream.null.synchronize()
         except Exception as e:
             print(e)
-        '''
-        void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
-            int row = blockDim.y * blockIdx.y + threadIdx.y;
-            int col = blockDim.x * blockIdx.x + threadIdx.x;
-            int third_dim = blockIdx.z;
-
-            double* kernel = kernels + third_dim*k_size*k_size;
-            double* part_of_output = output + third_dim*N*o_sq_size;
-
-            int pos = row * o_sq_size + col;
-            if(col < N && row < i_sq_size && third_dim < third_D){
-                double sum = 0.0;
-                double mod_k_value = 0.0;
-                for(int i =0; i < i_sq_size; i++){
-                    if(templ_mod_kernel[pos] != -1){
-                        mod_k_value = kernel[templ_mod_kernel[pos]];
-                    }
-                    sum += mod_k_value * C[i * N + col];
-                }
-                part_of_output[row * N + col] = sum;
-
-            }
-        }
-        transp_mod_kernels = np.transpose(self.mod_kernels,axes=(0,1,3,2))#(num_of_kernels,channels,x*x,o*o)
-        transp_mod_kernels = np.expand_dims(transp_mod_kernels,axis=0)#(1,num_of_kernels,channels,x*x,o*o)
-        transp_mod_kernels = np.tile(transp_mod_kernels,(self.batch_size,1,1,1,1))#(batch_size,num_of_kernels,channels,x*x,o*o)
-
-        curr_nc_next_delta_flattened = transp_mod_kernels @ curr_nc_delta #(batch_size,num_of_kernels,channels,x*x,o*o)@(batch_size,num_of_kernels,1,o*o,1) = (batch_size,num_of_kernels,channels,x*x,1)
-        '''
-        curr_nc_next_delta = np.reshape(curr_nc_next_delta_flattened,newshape=(self.batch_size,self.num_of_kernels,self.channels,self.input_size + 2*self.padding,self.input_size + 2*self.padding)) #(batch_size,num_of_kernels,channels,x,x)
-        curr_nc_next_delta = np.transpose(curr_nc_next_delta,axes=(0,1,3,4,2)) #(batch_size,num_of_kernels,x,x,channels)
-        next_delta = np.sum(curr_nc_next_delta,axis=1)
+        curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(2,1,0))#(batch_size,x^2,num_of_k*channels)
+        curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened,newshape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.num_of_kernels,self.channels)) #(batch_size,x,x,num_of_kernels,channels)
+        curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(0,3,1,2,4)) #(batch_size,num_of_kernels,x,x,channels)
+        next_delta = np.sum(curr_nc_next_delta_flattened,axis=1)
         return next_delta
     def Learn(self, learning_rate):
         if self.delta is None:
