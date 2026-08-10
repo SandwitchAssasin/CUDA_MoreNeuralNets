@@ -172,12 +172,14 @@ if PROJECT_NUMBER == 2:
     l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf3 = NeurNFN.Sigmoid_L()
     lf = NeurNFN.Flatten()
+    l4l = NeurNFN.Dense(1000,'sigmoid')
     l4 = NeurNFN.Dense(10,'softmax')
-    lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4]
+    lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain,epochs = 5, learning_rate = 0.001, batch_size=50)
+    m2.Train(dataTrain[:50],epochs = 300, learning_rate = 0.003, batch_size=50)
 
+    '''
     ratio = 0
     for d in dataTest:
         predictions = m2.Forward(np.expand_dims(d[0],axis=0))
@@ -187,10 +189,12 @@ if PROJECT_NUMBER == 2:
     ratio = ratio / len(dataTest)
     print('wynik:')
     print(ratio)
-    
+    '''
     print(test_labels[0:16])
     print(test_images.shape)
     for i in range(16):
+        print('MELEL')
+        print(np.expand_dims(test_images[i],axis=0).shape)
         pred = m2.Forward(np.expand_dims(test_images[i],axis=0))
 
         plt.subplot(4,4,i+1)
@@ -198,6 +202,7 @@ if PROJECT_NUMBER == 2:
         plt.imshow(test_images[i].get(),cmap = 'gray')
         ax = plt.gca()
         ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(test_labels[i]).item()),fontsize=8,ha='center',transform=ax.transAxes)
+        print(pred.shape)
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 3:   
