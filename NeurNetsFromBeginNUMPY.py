@@ -147,6 +147,20 @@ class Conv2D:
                 templ_small_kernel[self.strides*i:self.kernel_size + self.strides*i,self.strides*j:self.kernel_size + self.strides*j] = self.templ_kernel
                 templ_small_kernel = templ_small_kernel.flatten()
                 self.templ_modified_kernel[i*self.output_size_1d+j,:] = templ_small_kernel
+
+        #Making template dY per X kernel
+        #Making template dY kernel
+        self.templ_back_kernel = np.full((self.output_size_1d,self.output_size_1d),-1,dtype=int) 
+        for c in range(self.output_size_1d):
+            for w in range(self.output_size_1d):
+                self.templ_back_kernel[c,w] = c * self.output_size_1d + w
+        self.templ_modified_back_kernel = np.full((self.kernel_size*self.kernel_size,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=int) 
+        for i in range(self.kernel_size):
+            for j in range(self.kernel_size):
+                templ_small_kernel = np.full((self.input_size+2*self.padding,self.input_size+2*self.padding),-1,dtype=int)
+                templ_small_kernel[i:self.output_size_1d*self.strides + i:self.strides,j:self.output_size_1d*self.strides + j:self.strides] = self.templ_back_kernel
+                templ_small_kernel = templ_small_kernel.flatten()
+                self.templ_modified_back_kernel[i*self.kernel_size+j,:] = templ_small_kernel
         #Making kernels and biases
         self.kernels = np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
         self.biases = np.zeros(shape=(self.num_of_kernels))
@@ -322,10 +336,11 @@ class Conv2D:
         ''', 'func')
         TILE = 16
         block = (TILE,TILE,1)
-        grid = (math.ceil(self.output_size_1d*self.output_size_1d/TILE),math.ceil(self.batch_size * self.channels/TILE),self.num_of_kernels*self.channels)
+        #Tu zmienione -  wdrugim grid bylo tez *self.channels
+        grid = (math.ceil(self.output_size_1d*self.output_size_1d/TILE),math.ceil(self.batch_size/TILE),self.num_of_kernels*self.channels)
         curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,(self.input_size + 2*self.padding)*(self.input_size + 2*self.padding),self.batch_size))#(num_of_k*channels,x^2,batch_size)
         try:
-            func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),self.batch_size,curr_nc_delta))
+            func(grid,block,(self.kernels,self.templ_modified_kernel.T,curr_nc_next_delta_flattened,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),np.int32(self.batch_size),curr_nc_delta))
             np.cuda.Stream.null.synchronize()
         except Exception as e:
             print(e)
@@ -349,54 +364,83 @@ class Conv2D:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            self.learn_delta = derv * self.delta
+            self.learn_delta = derv * self.delta #(batch_size,output_s,output_s,num_of_kernels)
 
             kernel_delta = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))
 
+            modified_kernel_delta = np.zeros((self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size,self.batch_size))
+
+            shap = self.remInputs.shape
+            mod_inputs = np.reshape(self.remInputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
+            mod_inputs = np.transpose(mod_inputs,axes=(2,1,0))#(channels,x*x,batch_size)
+            mod_inputs = np.expand_dims(mod_inputs,0)#(1,channels,x*x,batch_size)
+            mod_inputs = np.tile(mod_inputs,(self.num_of_kernels,1,1,1))#(num_of_kernels,channels,x*x,batch_size)
+
+            #TUTAJ
             func = np.RawKernel(r'''
             extern "C" __global__ 
-            void func(double* Y, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int B, double* X_T, int channels, int num_of_k){
+            void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int third_D, int N, double* C){
                 const int TILE = 16;
+                __shared__ double As[TILE][TILE];
+                __shared__ double Bs[TILE][TILE];
 
                 int row = TILE * blockIdx.y + threadIdx.y;
-                int col = threadIdx.x;
+                int col = TILE * blockIdx.x + threadIdx.x;
                 int third_dim = blockIdx.z;
 
-                int c = third_dim % channels;
-                int tmp = third_dim / channels;
-
-                int k = tmp % num_of_k;
-                int b = tmp / num_of_k;
-
+                int out_offset = third_dim * N * k_size*k_size;
                 double sum = 0.0;
 
-                int out_index = k * channels + c;
-                double* part_of_output = output + out_index * k_size*k_size;
-                double* Y_part = Y + (b*num_of_k + k) * (o_sq_size*B);
-                double* X_T_part = X_T + (b * channels + c) * (B * i_sq_size);
+                double* C_part = C + third_dim*i_sq_size*N;
+                double* kernel = kernels + third_dim*o_sq_size;
+                double* part_of_output = output + out_offset;
 
                 if (third_dim < third_D){
-                    for(int i = 0; i <B; i++){
-                        double y = Y_part[row * B + i];
+                    for(int t = 0; t < (i_sq_size+TILE-1)/TILE; t++){
+                        int tiled_col = t*TILE+threadIdx.x;
+                        int pos = row * i_sq_size + tiled_col;
+                        if(row < k_size*k_size && tiled_col < i_sq_size){
+                            if(templ_mod_kernel[pos] != -1){
+                                As[threadIdx.y][threadIdx.x] = kernel[templ_mod_kernel[pos]];
+                            }else{
+                                As[threadIdx.y][threadIdx.x] = 0.0;
+                            }
+                        }
+                        else{
+                            As[threadIdx.y][threadIdx.x] = 0.0;
+                        }
 
-                        double xt = X_T_part[i * i_sq_size + col];
+                        int tiled_row = t*TILE+threadIdx.y;
+                        if(tiled_row < i_sq_size && col < N){
+                            Bs[threadIdx.y][threadIdx.x] = C_part[tiled_row * N + col];
+                        }
+                        else{
+                            Bs[threadIdx.y][threadIdx.x] = 0.0;
+                        }
 
-                        sum += y * xt;
+                        __syncthreads();
+
+                        for(int i = 0; i <TILE; i++){
+                            sum += As[threadIdx.y][i] * Bs[i][threadIdx.x];
+                        }
+
+                        __syncthreads();
                     }
-                }
-                if (row < o_sq_size && col < i_sq_size){
-                    atomicAdd(&part_of_output[templ_mod_kernel[row * i_sq_size + col]], sum);
+                    if (row < k_size*k_size && col < N){
+                        part_of_output[row * N + col] = sum;
+                    }
                 }
             }
             ''', 'func')
             TILE = 16
             block = (TILE,TILE,1)
-            grid = (math.ceil(self.input_size*self.input_size/TILE),math.ceil(self.output_size_1d*self.output_size_1d/TILE),self.batch_size*self.num_of_kernels*self.channels)
+            grid = (math.ceil(self.batch_size/TILE),math.ceil(self.kernel_size*self.kernel_size/TILE),self.num_of_kernels*self.channels)
             try:
-                func(grid,block,(self.output,self.templ_modified_kernel,kernel_delta,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.batch_size*self.num_of_kernels*self.channels),np.int32(self.batch_size),self.remInputs.T,self.channels,self.num_of_kernels))
+                func(grid,block,(self.learn_delta,self.templ_modified_back_kernel,modified_kernel_delta,np.int32(self.kernel_size),np.int32(self.input_size*self.input_size),np.int32(self.output_size_1d*self.output_size_1d),np.int32(self.num_of_kernels*self.channels),np.int32(self.batch_size),mod_inputs))
             except Exception as e:
                 print(e)
-
+            modified_kernel_delta =np.sum(modified_kernel_delta,axis=3) #(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
+            kernel_delta = np.reshape(modified_kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             #Updating weights and biases
             summed_delta_for_biases = np.sum(self.delta,axis=(0,1,2)) #(num_of_kernels)
             self.kernels = self.kernels - learning_rate*kernel_delta
