@@ -226,8 +226,8 @@ if PROJECT_NUMBER == 3:
     block = (16,16,1)
     N, M, K = 2, 2, 2
     grid = (math.ceil(N/block[0]),math.ceil(K/block[1]),2)
-    a = np.array([[[5,3],[2,1]],[[5,3],[2,1]]],dtype=np.float64)
-    b = np.array([[[1,19],[0,2]],[[1,-1],[0,2]]],dtype=np.float64)
+    a = np.array([[[5,3],[2,1]],[[5,3],[2,1]]],dtype=float)
+    b = np.array([[[1,19],[0,2]],[[1,-1],[0,2]]],dtype=float)
     c = np.zeros_like(a)
     #Dziala na 3D tensorach, trzeba wiec wpierw reshape-owac
     try:
@@ -235,11 +235,11 @@ if PROJECT_NUMBER == 3:
     except Exception as e:
         print(e)
 
-    templ_mod_kernel = np.array([[-1,-1,0,1,2],[-1,0,-1,1,2],[0,-1,-1,1,2]],dtype=np.int32)
-    C = np.array([[[-1,-1],[-400,0],[0,-1],[0,0],[2,300]],[[100,-1],[81,20],[80,81],[0,0],[2,3]]],dtype=np.float64)
-    templ_kernel = np.array([[0,1],[2,3]],dtype=np.int32)
-    kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=np.float64)
-    output = np.zeros(shape=(2,3,2), dtype=np.float64)
+    templ_mod_kernel = np.array([[-1,-1,0,1,2],[-1,0,-1,1,2],[0,-1,-1,1,2]],dtype=int)
+    C = np.array([[[-1,-1],[-400,0],[0,-1],[0,0],[2,300]],[[100,-1],[81,20],[80,81],[0,0],[2,3]]],dtype=float)
+    templ_kernel = np.array([[0,1],[2,3]],dtype=int)
+    kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=float)
+    output = np.zeros(shape=(2,3,2), dtype=float)
 
     N = 2
     num_of_k = 2
@@ -257,7 +257,7 @@ if PROJECT_NUMBER == 3:
         double* C_part = C + third_dim*N*o_sq_size;
         double* part_of_output = output + third_dim*N*i_sq_size;
 
-        if(col < N && row < o_sq_size && third_dim < num_of_kernels){
+        if(col < N && row < o_sq_size && third_dim < num_of_kernels*channels){
             double sum = 0.0;
             for(int i =0; i < i_sq_size; i++){
                 int pos = row * o_sq_size + i;
@@ -279,7 +279,7 @@ if PROJECT_NUMBER == 3:
     grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2*1)
     print(templ_mod_kernel.shape)
     try:
-        func(grid,block,(kernels, np.ascontiguousarray(templ_mod_kernel.T),output,np.int32(2),np.int32(i),np.int32(o),np.int32(num_of_k),np.int32(N),np.int32(1),C))
+        func(grid,block,(kernels, np.ascontiguousarray(templ_mod_kernel.T),output,2,i,o,num_of_k,N,1,C))
         np.cuda.Stream.null.synchronize()
         print('lala')
     except Exception as e:

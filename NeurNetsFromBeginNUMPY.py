@@ -184,7 +184,11 @@ class Conv2D:
         inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
         inputs = np.transpose(inputs,(0,2,1))#(batch_size,channels,x*x)
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
-        inputs = np.expand_dims(inputs,axis=1)#(batch_size,1,channels,x*x,1)
+        inputs = np.transpose(inputs,axes=(3,1,2,0))#(1,channels,x*x,batch_size)
+        inputs = np.tile(inputs,(self.num_of_kernels,1,1,1))#(num_of_k,channels,x*x,batch_size)
+        inputs = np.reshape(inputs,newshape=(self.num_of_kernels*self.channels,self.input_size*self.input_size,self.batch_size))
+
+        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
 
         output = np.zeros(shape=(self.num_of_kernels*self.channels, self.output_size_1d*self.output_size_1d, self.batch_size))
         func = np.RawKernel(r'''
@@ -198,10 +202,10 @@ class Conv2D:
             double* C_part = C + third_dim*N*i_sq_size;
             double* part_of_output = output + third_dim*N*o_sq_size;
 
-            if(col < N && row < i_sq_size && third_dim < num_of_kernels*channels){
+            if(col < N && row < o_sq_size && third_dim < num_of_kernels*channels){
                 double sum = 0.0;
                 for(int i =0; i < i_sq_size; i++){
-                    int pos = row * i_sq_size + i;
+                    long long pos = row * i_sq_size + i;
                     double mod_k_value = 0.0;
                     if(templ_mod_kernel[pos] == -1){
                         mod_k_value = 0.0;
@@ -218,9 +222,9 @@ class Conv2D:
         ''', 'func')
         TILE = 16
         block = (TILE,TILE,1)
-        grid = ((self.output_size_1d*self.output_size_1d)//TILE,self.batch_size//TILE,self.num_of_kernels*self.channels)
+        grid = ((self.batch_size)//TILE,self.output_size_1d*self.output_size_1d//TILE,self.num_of_kernels*self.channels)
         try:
-            func(grid,block,(self.kernels,self.templ_modified_kernel,output,self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels*self.channels,self.batch_size,inputs))
+            func(grid,block,(reshaped_kernels,self.templ_modified_kernel,output,self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,inputs))
         except Exception as e:
             print(e)
         #Finishing outputs
@@ -257,8 +261,11 @@ class Conv2D:
         curr_nc_delta = np.expand_dims(curr_nc_delta,axis=2) #(batch_size,o*o,1,num_of_kernels)
         curr_nc_delta = np.tile(curr_nc_delta,(1,1,self.channels,1))#(batch_size,o*o,channels,num_of_kernels)
         curr_nc_delta = np.transpose(curr_nc_delta,axes=(3,2,1,0)) #(num_of_kernels,channels,o*o,batch_size)
+        curr_nc_delta = np.reshape(curr_nc_delta, newshape=(self.num_of_kernels*self.channels,self.output_size_1d*self.output_size_1d,self.batch_size))
         #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
         #Tu blad jakis
+        #self.kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
         print(type(self.kernels))
         func = np.RawKernel(r'''
         extern "C" __global__ 
@@ -267,14 +274,15 @@ class Conv2D:
             int col = blockDim.x * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
 
-            double* kernel = kernels + third_dim*k_size*k_size;
-            double* C_part = C + third_dim*N*o_sq_size;
-            double* part_of_output = output + third_dim*N*i_sq_size;
 
-            if(col < N && row < o_sq_size && third_dim < num_of_kernels*channels){
+            if(col < N && row < i_sq_size && third_dim < num_of_kernels*channels){
+                double* kernel = kernels + third_dim*k_size*k_size;
+                double* C_part = C + third_dim*N*o_sq_size;
+                double* part_of_output = output + third_dim*N*i_sq_size;
+
                 double sum = 0.0;
                 for(int i =0; i < o_sq_size; i++){
-                    int pos = row * o_sq_size + i;
+                    long long pos = row * o_sq_size + i;
                     double mod_k_value = 0.0;
                     if(templ_mod_kernel[pos] == -1){
                         mod_k_value = 0.0;
@@ -292,10 +300,10 @@ class Conv2D:
         TILE = 16
         block = (TILE,TILE,1)
         #Tu zmienione -  w drugim grid bylo tez *self.channels
-        grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),self.num_of_kernels*self.channels)
-        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,self.input_size*self.input_size,self.batch_size))#(num_of_k*channels,x^2,batch_size)
+        grid = (math.ceil(self.batch_size/block[0]),math.ceil(self.input_size*self.input_size/block[1]),self.num_of_kernels*self.channels)
+        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,self.input_size*self.input_size,self.batch_size),dtype=np.float64)#(num_of_k*channels,x^2,batch_size)
         try:
-            func(grid,block,(self.kernels,np.ascontiguousarray(self.templ_modified_kernel.T),curr_nc_next_delta_flattened,self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,curr_nc_delta))
+            func(grid,block,(reshaped_kernels.astype(np.float64),np.ascontiguousarray(self.templ_modified_kernel.T.astype(np.int32)),curr_nc_next_delta_flattened.astype(np.float64),self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,curr_nc_delta))
             np.cuda.Stream.null.synchronize()
         except np.cuda.runtime.CUDARuntimeError as e:
             print(e)
