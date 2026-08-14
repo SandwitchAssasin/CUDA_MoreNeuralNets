@@ -235,32 +235,40 @@ if PROJECT_NUMBER == 3:
     except Exception as e:
         print(e)
 
-    templ_mod_kernel = np.array([[-1,-1,0,1,2,3,-1],[-1,0,-1,1,2,3,-1],[0,-1,-1,1,2,-1,3]],dtype=np.int32)
+    templ_mod_kernel = np.array([[-1,-1,0,1,2],[-1,0,-1,1,2],[0,-1,-1,1,2]],dtype=np.int32)
+    C = np.array([[[-1,-1],[-400,0],[0,-1],[0,0],[2,300]],[[100,-1],[81,20],[80,81],[0,0],[2,3]]],dtype=np.float64)
     templ_kernel = np.array([[0,1],[2,3]],dtype=np.int32)
     kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=np.float64)
-    output = np.zeros(shape=(2,3,7), dtype=np.float64)
+    output = np.zeros(shape=(2,3,2), dtype=np.float64)
 
+    N = 2
+    num_of_k = 2
+    o = 5
+    i = 3
+    print('L',C.shape)
     func = np.RawKernel(r'''
     extern "C" __global__ 
-    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int kernel_batch_size, int num_of_kernels, int N, int channels, double* C){
+    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int N, int channels, double* C){
         int row = blockDim.y * blockIdx.y + threadIdx.y;
         int col = blockDim.x * blockIdx.x + threadIdx.x;
         int third_dim = blockIdx.z;
 
-        double* kernel = kernels + third_dim*channels*k_size*k_size;
-        double* part_of_output = output + third_dim*N*o_sq_size;
+        double* kernel = kernels + third_dim*k_size*k_size;
+        double* C_part = C + third_dim*N*o_sq_size;
+        double* part_of_output = output + third_dim*N*i_sq_size;
 
-        int pos = row * i_sq_size + col;
         if(col < N && row < o_sq_size && third_dim < num_of_kernels){
             double sum = 0.0;
             for(int i =0; i < i_sq_size; i++){
+                int pos = row * o_sq_size + i;
+                double mod_k_value = 0.0;
                 if(templ_mod_kernel[pos] == -1){
                     mod_k_value = 0.0;
                 }
                 else{
                     mod_k_value = kernel[templ_mod_kernel[pos]];
                 }
-                sum += mod_k_value * C[i * N + col];
+                sum += mod_k_value * C_part[i * N + col];
             }
             part_of_output[row * N + col] = sum;
 
@@ -268,10 +276,12 @@ if PROJECT_NUMBER == 3:
     }
     ''', 'func')
     block = (16,16,1)
-    grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2)
+    grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2*1)
+    print(templ_mod_kernel.shape)
     try:
-        func(grid,block,(kernels,templ_mod_kernel,output,np.int32(2),np.int32(3),np.int32(7),np.int32(2)))
+        func(grid,block,(kernels, np.ascontiguousarray(templ_mod_kernel.T),output,np.int32(2),np.int32(i),np.int32(o),np.int32(num_of_k),np.int32(N),np.int32(1),C))
         np.cuda.Stream.null.synchronize()
+        print('lala')
     except Exception as e:
         print(e)
     print('LO',output)
