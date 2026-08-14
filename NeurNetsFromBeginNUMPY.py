@@ -205,7 +205,7 @@ class Conv2D:
             if(col < N && row < o_sq_size && third_dim < num_of_kernels*channels){
                 double sum = 0.0;
                 for(int i =0; i < i_sq_size; i++){
-                    long long pos = row * i_sq_size + i;
+                    int pos = row * i_sq_size + i;
                     double mod_k_value = 0.0;
                     if(templ_mod_kernel[pos] == -1){
                         mod_k_value = 0.0;
@@ -255,8 +255,20 @@ class Conv2D:
         self.delta = error_delta
     def Backward(self):
         '''Calculates the delta for the layer in back'''
+        match self.activation:
+                case 'linear':
+                    derv = np.ones(shape=self.S.shape)
+                case 'sigmoid':
+                    derv = SigmoidDer(self.S)
+                case 'relu':
+                    derv = ReLUDer(self.S)
+                case 'leaky_relu':
+                    derv = LeakyReLUDer(self.S, self.optional_alpha)
+                case 'softmax':
+                    derv = np.ones(shape=self.S.shape)
+        self.learn_delta = derv * self.delta #(batch_size,output_s,output_s,num_of_kernels)
         next_delta = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels))
-        curr_nc_delta = self.delta #(batch_size,o,o,num_of_kernels)
+        curr_nc_delta = self.learn_delta #(batch_size,o,o,num_of_kernels)
         curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.batch_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels)) #(batch_size,o*o,num_of_kernels)
         curr_nc_delta = np.expand_dims(curr_nc_delta,axis=2) #(batch_size,o*o,1,num_of_kernels)
         curr_nc_delta = np.tile(curr_nc_delta,(1,1,self.channels,1))#(batch_size,o*o,channels,num_of_kernels)
@@ -282,7 +294,7 @@ class Conv2D:
 
                 double sum = 0.0;
                 for(int i =0; i < o_sq_size; i++){
-                    long long pos = row * o_sq_size + i;
+                    int pos = row * o_sq_size + i;
                     double mod_k_value = 0.0;
                     if(templ_mod_kernel[pos] == -1){
                         mod_k_value = 0.0;
@@ -330,7 +342,7 @@ class Conv2D:
             self.learn_delta = derv * self.delta #(batch_size,output_s,output_s,num_of_kernels)
             self.learn_delta = np.transpose(self.learn_delta,axes=(3,1,2,0))#(num_of_kernels,batch_size,output_s,output_s)
             self.learn_delta = np.reshape(self.learn_delta, newshape=(self.num_of_kernels,self.batch_size,self.output_size_1d*self.output_size_1d))#(num_of_kernels,batch_size,output_s*output_s)
-
+            print(self.learn_delta)
 
             kernel_delta = np.zeros((self.num_of_kernels,self.batch_size,self.kernel_size*self.kernel_size, self.channels))
 
@@ -392,7 +404,8 @@ class Conv2D:
             kernel_delta = np.transpose(kernel_delta,axes=(0,2,1))#(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
             kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             #Updating weights and biases
-            summed_delta_for_biases = np.sum(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = np.sum(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)\
+            #print(kernel_delta)
             self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             self.biases = self.biases - learning_rate*summed_delta_for_biases
 '''

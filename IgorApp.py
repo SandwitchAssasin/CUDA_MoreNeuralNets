@@ -177,7 +177,7 @@ if PROJECT_NUMBER == 2:
     lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain[:50],epochs = 300, learning_rate = 0.003, batch_size=50)
+    m2.Train(dataTrain[:50],epochs = 3, learning_rate = 0.003, batch_size=50)
 
     '''
     ratio = 0
