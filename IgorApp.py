@@ -3,6 +3,7 @@ import math
 import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
+import random 
 
 PROJECT_NUMBER = 2
 
@@ -99,15 +100,17 @@ if PROJECT_NUMBER == 1:
 
 
     print('KETE', len(dataTrain))
-    np.random.shuffle(dataTrain)
+    print(dataTrain)
+
+    random.shuffle(dataTrain)
     m2 = NeurNFN.Model(4, lay)
     m2.Train(dataTrain,epochs = 250, learning_rate = 0.002, batch_size=50)
 
 
     for d in dataTest:
         predictions = m2.Forward(d[0])
-        real = d[1]
-        print(irises_res[np.argmax(real)], ":", irises_res[np.argmax(predictions)], ":" , np.round(BladPredykcji(predictions,real),2))
+        real = np.array(d[1])
+        print(irises_res[(int)(np.argmax(real))], ":", irises_res[(int)(np.argmax(predictions))], ":" , np.round(BladPredykcji(predictions,real),2))
 if PROJECT_NUMBER == 2:
     print(np.cuda.runtime.getDeviceCount())
     print(np.cuda.runtime.getDeviceProperties(0)['name'])
@@ -172,12 +175,13 @@ if PROJECT_NUMBER == 2:
     l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf3 = NeurNFN.Sigmoid_L()
     lf = NeurNFN.Flatten()
-    l4l = NeurNFN.Dense(1000,'sigmoid')
-    l4 = NeurNFN.Dense(10,'softmax')
-    lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,l4]
+    l4l = NeurNFN.Dense(1000,'linear')
+    lf5 = NeurNFN.Sigmoid_L()
+    l4 = NeurNFN.Dense(10,'sigmoid')
+    lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,lf5,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain[:50],epochs = 3, learning_rate = 0.003, batch_size=50)
+    m2.Train(dataTrain[:50],epochs = 3, learning_rate = 0.0000001, batch_size=50)
 
     '''
     ratio = 0
