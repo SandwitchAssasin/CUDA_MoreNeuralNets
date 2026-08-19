@@ -168,19 +168,19 @@ if PROJECT_NUMBER == 2:
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
     '''
     
-    l1 = NeurNFN.Conv2D(30,3,0,2,'linear')
+    l1 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf1 = NeurNFN.LeakyReLU_L(0.1)
     l2 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf2 = NeurNFN.LeakyReLU_L(0.1)
     l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
     lf3 = NeurNFN.LeakyReLU_L(0.1)
     lf = NeurNFN.Flatten()
-    l4l = NeurNFN.Dense(1000,'linear')
+    l4l = NeurNFN.Dense(1000,'sigmoid')
     l4 = NeurNFN.Dense(10,'sigmoid')
     lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain[:50],epochs = 1550, learning_rate = 0.00001, batch_size=50)
+    m2.Train(dataTrain[:50],epochs = 60, learning_rate = 0.0001, batch_size=50)
 
     '''
     ratio = 0
