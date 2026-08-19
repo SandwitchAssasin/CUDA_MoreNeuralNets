@@ -168,21 +168,18 @@ if PROJECT_NUMBER == 2:
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
     '''
     
-    l1 = NeurNFN.Conv2D(10,3,0,2,'linear')
-    lf1 = NeurNFN.LeakyReLU_L(0.1)
-    l2 = NeurNFN.Conv2D(10,3,0,2,'linear')
-    lf2 = NeurNFN.LeakyReLU_L(0.1)
-    l3 = NeurNFN.Conv2D(10,3,0,2,'linear')
-    lf3 = NeurNFN.LeakyReLU_L(0.1)
+    l1 = NeurNFN.Conv2D(10,3,0,2,'sigmoid')
+    l2 = NeurNFN.Conv2D(20,3,0,2,'sigmoid')
+    l3 = NeurNFN.Conv2D(40,3,0,2,'sigmoid')
     lf = NeurNFN.Flatten()
     l4l = NeurNFN.Dense(1000,'sigmoid')
     l4 = NeurNFN.Dense(10,'sigmoid')
-    lay = [l1,lf1,l2,lf2,l3,lf3,lf,l4l,l4]
+    lay = [l1,l2,l3,lf,l4l,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain[:50],epochs = 60, learning_rate = 0.0001, batch_size=50)
+    m2.Train(dataTrain,epochs = 30, learning_rate = 0.0002, batch_size=100)
 
-    '''
+    
     ratio = 0
     for d in dataTest:
         predictions = m2.Forward(np.expand_dims(d[0],axis=0))
@@ -192,12 +189,11 @@ if PROJECT_NUMBER == 2:
     ratio = ratio / len(dataTest)
     print('wynik:')
     print(ratio)
-    '''
+    
     print(test_labels[0:16])
     print(test_images.shape)
     for i in range(16):
         print('MELEL')
-        print(np.expand_dims(test_images[i],axis=0).shape)
         pred = m2.Forward(np.expand_dims(test_images[i],axis=0))
 
         plt.subplot(4,4,i+1)
@@ -205,7 +201,8 @@ if PROJECT_NUMBER == 2:
         plt.imshow(test_images[i].get(),cmap = 'gray')
         ax = plt.gca()
         ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(test_labels[i]).item()),fontsize=8,ha='center',transform=ax.transAxes)
-        print(pred.shape)
+        print(test_labels[i])
+        print(pred)
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 3:   
