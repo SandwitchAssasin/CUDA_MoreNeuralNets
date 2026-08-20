@@ -5,7 +5,7 @@ import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 import random 
 
-PROJECT_NUMBER = 2
+PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -153,28 +153,30 @@ if PROJECT_NUMBER == 2:
 
     lay = [lf,l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
     '''
+    #Warstwy aktywacji nie dzialaja z conv2D!!! (Na razie). Sam batchNorm tez daje nany, tylko wolniej
     '''
-    l1_2 = NeurNFN.Conv2D(num_of_kernels=5,kernel_size=3,padding=0,strides=2)
+    l1_2 = NeurNFN.Conv2D(num_of_kernels=10,kernel_size=3,padding=0,strides=2,activation='relu')
     ld1 = NeurNFN.BatchNormalization()
-    ld1p = NeurNFN.LeakyReLU_L(0.1)
-    l2_2 = NeurNFN.Conv2D(num_of_kernels=5,kernel_size=3,padding=0,strides=2)
+    l2_2 = NeurNFN.Conv2D(num_of_kernels=20,kernel_size=3,padding=0,strides=2,activation='relu')
     ld2 = NeurNFN.BatchNormalization()
-    ld2p = NeurNFN.LeakyReLU_L(0.1)
-    l3_2 = NeurNFN.Conv2D(num_of_kernels=5,kernel_size=3,padding=0,strides=2)
+    l3_2 = NeurNFN.Conv2D(num_of_kernels=40,kernel_size=3,padding=0,strides=2,activation='relu')
     ld3 = NeurNFN.BatchNormalization()
-    ld3p = NeurNFN.LeakyReLU_L(0.1)
     lf = NeurNFN.Flatten()
+    l4_2p = NeurNFN.Dense(1000,'sigmoid')
+    ld3p = NeurNFN.BatchNormalization()
     l4_2 = NeurNFN.Dense(10,'softmax')
-    lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,lf,l4_2]
+    lay = [l1_2,ld1,l2_2,ld2,l3_2,ld3,lf,l4_2p,ld3p,l4_2]
     '''
     
-    l1 = NeurNFN.Conv2D(10,3,0,2,'sigmoid')
-    l2 = NeurNFN.Conv2D(20,3,0,2,'sigmoid')
-    l3 = NeurNFN.Conv2D(40,3,0,2,'sigmoid')
-    lf = NeurNFN.Flatten()
-    l4l = NeurNFN.Dense(1000,'sigmoid')
-    l4 = NeurNFN.Dense(10,'sigmoid')
-    lay = [l1,l2,l3,lf,l4l,l4]
+    lay = [
+    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(40,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(80,3,0,2,'sigmoid'),
+    NeurNFN.Flatten(),
+    NeurNFN.Dense(1000,'sigmoid'),
+    NeurNFN.Dense(10,'sigmoid'),
+    ]
+    #lay = [l1,l2,l3,lf,l4l,l4]
     
     m2 = NeurNFN.Model((28,28,1), lay)
     m2.Train(dataTrain,epochs = 30, learning_rate = 0.0002, batch_size=100)
@@ -206,83 +208,26 @@ if PROJECT_NUMBER == 2:
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 3:   
-    #test
-    #Tylko dla batch_size == 2!!!!!!!
-    vector_pow = np.RawKernel(r'''
-    extern "C" __global__
-    void vector_pow(const double* A, const double* B, double* C, int n, int m, int k){
-        int row = blockDim.y * blockIdx.y + threadIdx.y;
-        int col = blockDim.x * blockIdx.x + threadIdx.x;
-        int third_dim = blockIdx.z;
-        if(row < n && col < k && third_dim < 2){
-            double sum = 0.0;
-            for(int i =0; i < m; i++){
-                sum += A[third_dim * m * n + row * m + i] * B[third_dim * k * m + i * n + col];
-            }
-            C[third_dim * k * n + row * k + col] = sum;
-        }
-    }   
-    ''', 'vector_pow')
-    block = (16,16,1)
-    N, M, K = 2, 2, 2
-    grid = (math.ceil(N/block[0]),math.ceil(K/block[1]),2)
-    a = np.array([[[5,3],[2,1]],[[5,3],[2,1]]],dtype=float)
-    b = np.array([[[1,19],[0,2]],[[1,-1],[0,2]]],dtype=float)
-    c = np.zeros_like(a)
-    #Dziala na 3D tensorach, trzeba wiec wpierw reshape-owac
-    try:
-        vector_pow(grid,block,(a,b,c,2,2,2))
-    except Exception as e:
-        print(e)
+    label_name = {0:'airplane',1:'automobile',2:'bird',3:'cat',4:'deer',5:'dog',6:'frog',7:'horse',8:'ship',9:'truck'}
 
-    templ_mod_kernel = np.array([[-1,-1,0,1,2],[-1,0,-1,1,2],[0,-1,-1,1,2]],dtype=int)
-    C = np.array([[[-1,-1],[-400,0],[0,-1],[0,0],[2,300]],[[100,-1],[81,20],[80,81],[0,0],[2,3]]],dtype=float)
-    templ_kernel = np.array([[0,1],[2,3]],dtype=int)
-    kernels = np.array([[[-0.2,0.4],[1.3,-0.7]],[[-5.2,0.4],[1.3,-0.7]]],dtype=float)
-    output = np.zeros(shape=(2,3,2), dtype=float)
+    diction = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
+    data_10000 = np.array(diction[b'data'])
+    labels_10000 = np.array(diction[b'labels'])
 
-    N = 2
-    num_of_k = 2
-    o = 5
-    i = 3
-    print('L',C.shape)
-    func = np.RawKernel(r'''
-    extern "C" __global__ 
-    void func(double* kernels, int* templ_mod_kernel, double* output, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int N, int channels, double* C){
-        int row = blockDim.y * blockIdx.y + threadIdx.y;
-        int col = blockDim.x * blockIdx.x + threadIdx.x;
-        int third_dim = blockIdx.z;
+    data_10000 = np.reshape(data_10000,newshape=(10000,3,1024))
+    data_10000 = np.reshape(data_10000,newshape=(10000,3,32,32))
+    data_10000 = np.transpose(data_10000,axes=(0,2,3,1))
+    data_10000 = data_10000.astype('float32') / 255.0
+    print(data_10000[0,:,:,1],data_10000[0,:,:,2])
 
-        double* kernel = kernels + third_dim*k_size*k_size;
-        double* C_part = C + third_dim*N*o_sq_size;
-        double* part_of_output = output + third_dim*N*i_sq_size;
+    for i in range(16):
+        print('MELEL')
 
-        if(col < N && row < o_sq_size && third_dim < num_of_kernels*channels){
-            double sum = 0.0;
-            for(int i =0; i < i_sq_size; i++){
-                int pos = row * o_sq_size + i;
-                double mod_k_value = 0.0;
-                if(templ_mod_kernel[pos] == -1){
-                    mod_k_value = 0.0;
-                }
-                else{
-                    mod_k_value = kernel[templ_mod_kernel[pos]];
-                }
-                sum += mod_k_value * C_part[i * N + col];
-            }
-            part_of_output[row * N + col] = sum;
-
-        }
-    }
-    ''', 'func')
-    block = (16,16,1)
-    grid = (math.ceil(7/block[0]),math.ceil(3/block[1]),2*1)
-    print(templ_mod_kernel.shape)
-    try:
-        func(grid,block,(kernels, np.ascontiguousarray(templ_mod_kernel.T),output,2,i,o,num_of_k,N,1,C))
-        np.cuda.Stream.null.synchronize()
-        print('lala')
-    except Exception as e:
-        print(e)
-    print('LO',output)
+        plt.subplot(4,4,i+1)
+        
+        plt.imshow(data_10000[i].get())
+        ax = plt.gca()
+        ax.text(0.5,-0.1,'real: ' + str(label_name[(int)(labels_10000[i])]),fontsize=8,ha='center',transform=ax.transAxes)
+        plt.axis('off')
+    plt.show()
 

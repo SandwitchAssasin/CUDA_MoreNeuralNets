@@ -1,4 +1,5 @@
 import struct
+import pickle
 import cupy as np
 def turn_int_into_one_hot(X):
     #accepts only vectors as input
@@ -29,3 +30,7 @@ def read_idx(filename):
             raise Exception('Unsupported data type')
         data = np.frombuffer(f.read(),dtype=dtype_map[data_type])
         return data.reshape(shape)
+def unpickle(file):
+    with open(file, 'rb') as fo:
+        dict = pickle.load(fo,encoding='bytes')
+    return dict
