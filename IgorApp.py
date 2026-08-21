@@ -123,20 +123,17 @@ if PROJECT_NUMBER == 2:
     train_images = train_images / 255
     test_images = np.expand_dims(test_images,axis=3)
     test_images = test_images / 255
+    print(test_images.shape)
     
     train_labels = utils.turn_int_into_one_hot(train_labels)
-    dataTrain = []
-    for t in range(len(train_labels)):
-        dataline = []
-        dataline.append(train_images[t])
-        dataline.append(train_labels[t])
-        dataTrain.append(dataline)
     test_labels = utils.turn_int_into_one_hot(test_labels)
+
+    dataTrain = [train_images, train_labels]
     dataTest = []
-    for t in range(len(test_labels)):
+    for i in range(test_images.shape[0]):
         dataline = []
-        dataline.append(test_images[t])
-        dataline.append(test_labels[t])
+        dataline.append(np.expand_dims(test_images[i],0))
+        dataline.append(test_labels[i])
         dataTest.append(dataline)
     '''
     lf = NeurNFN.Flatten()
@@ -167,26 +164,24 @@ if PROJECT_NUMBER == 2:
     l4_2 = NeurNFN.Dense(10,'softmax')
     lay = [l1_2,ld1,l2_2,ld2,l3_2,ld3,lf,l4_2p,ld3p,l4_2]
     '''
-    
+    #Moze nie dzialac gdyz zmienilem troche zasady treningu
     lay = [
     NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
     NeurNFN.Conv2D(40,3,0,2,'sigmoid'),
     NeurNFN.Conv2D(80,3,0,2,'sigmoid'),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(1000,'sigmoid'),
+    NeurNFN.Dense(50,'sigmoid'),
     NeurNFN.Dense(10,'sigmoid'),
     ]
     #lay = [l1,l2,l3,lf,l4l,l4]
-    
     m2 = NeurNFN.Model((28,28,1), lay)
-    m2.Train(dataTrain,epochs = 30, learning_rate = 0.0002, batch_size=100)
-
+    m2.Train(dataTrain,epochs = 7, learning_rate = 0.01, batch_size=50)
     
     ratio = 0
     for d in dataTest:
         predictions = m2.Forward(np.expand_dims(d[0],axis=0))
         real = d[1]
-        if np.argmax(real) == np.argmax(predictions):
+        if np.argmax(real).item() == np.argmax(predictions).item():
             ratio = ratio + 1
     ratio = ratio / len(dataTest)
     print('wynik:')
@@ -214,20 +209,42 @@ if PROJECT_NUMBER == 3:
     data_10000 = np.array(diction[b'data'])
     labels_10000 = np.array(diction[b'labels'])
 
+    labels_10000_one_hot = utils.turn_int_into_one_hot(labels_10000)
+
     data_10000 = np.reshape(data_10000,newshape=(10000,3,1024))
     data_10000 = np.reshape(data_10000,newshape=(10000,3,32,32))
     data_10000 = np.transpose(data_10000,axes=(0,2,3,1))
-    data_10000 = data_10000.astype('float32') / 255.0
-    print(data_10000[0,:,:,1],data_10000[0,:,:,2])
+    data_10000 = data_10000.astype('float64') / 255.0
 
+    train = []
+    
+    for i in range(10000):
+        dataline = []
+        dataline.append(data_10000[i])
+        dataline.append(labels_10000_one_hot[i])
+        train.append(dataline)
+
+    lay = [
+    NeurNFN.Conv2D(50,5,0,2,'sigmoid'),
+    NeurNFN.Conv2D(100,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(200,3,0,2,'sigmoid'),
+    NeurNFN.Flatten(),
+    NeurNFN.Dense(1000,'sigmoid'),
+    NeurNFN.Dense(10,'softmax'),
+    ]
+    
+    m2 = NeurNFN.Model((32,32,3), lay)
+    m2.Train(train,epochs = 30, learning_rate = 0.0005, batch_size=100)
+
+    plt.figure(figsize=(11,9))
     for i in range(16):
-        print('MELEL')
+        pred = m2.Forward(np.expand_dims(data_10000[i],axis=0))
 
         plt.subplot(4,4,i+1)
         
         plt.imshow(data_10000[i].get())
         ax = plt.gca()
-        ax.text(0.5,-0.1,'real: ' + str(label_name[(int)(labels_10000[i])]),fontsize=8,ha='center',transform=ax.transAxes)
+        ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[(int)(labels_10000[i])]),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
 

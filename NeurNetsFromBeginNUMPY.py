@@ -139,6 +139,7 @@ class Conv2D:
 
         #Template kernel
         self.templ_kernel = np.full((self.kernel_size,self.kernel_size),-1,dtype=int) 
+        print('YES',self.output_size)
 
         #Making template mod kernel
         self.templ_modified_kernel = np.full((self.output_size_1d*self.output_size_1d,(self.input_size+2*self.padding)*(self.input_size+2*self.padding)),-1,dtype=np.int32) 
@@ -174,7 +175,7 @@ class Conv2D:
         self.batch_size = inputs.shape[0]
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels),dtype=np.float64)
         temp_inp = inputs.copy()
-        padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
+        #padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
 
         self.remInputs = inputs
         self.output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels),dtype=np.float64)
@@ -182,6 +183,7 @@ class Conv2D:
         
         #Preparing inputs
         shap = inputs.shape
+        #print('L',shap)
         inputs = np.reshape(inputs.copy(),newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
         inputs = np.transpose(inputs,(0,2,1))#(batch_size,channels,x*x)
         inputs = np.expand_dims(inputs,axis=3)#(batch_size,channels,x*x,1)
@@ -650,6 +652,8 @@ class Model:
         for i in range(0, self.size):
             if isinstance(self.layers[i], BatchNormalization):
                 self.layers[i].batch_size = self.batch_size
+            if isinstance(self.layers[i], Conv2D):
+                self.layers[i].batch_size = self.batch_size
         self.layer_outputSizes = [l.output_size for l in self.layers]
         self.isCompiled = True
     def Forward(self, inputs):
@@ -689,24 +693,48 @@ class Model:
         self.error = er
 
         #Error---------------------------------------
+        '''
+        #SquaredError
+        
+        er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
+        
+        er_delta = er_delta
+        '''
+        
+        #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
+        if(self.layers[-1].activation != 'softmax'):
+            raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
+        er_delta = predictions_batch - batch_real_values_matrix #Error delta
+        
+        #Calculating deltas of layers----------------
+
+        self.layers[self.size-1].SetLastDelta_Backward(er_delta)
+        for i in range(self.size-1, 0,-1):
+            self.layers[i-1].delta = self.layers[i].Backward()
+    '''
+    def ConvBackward(self, input_batch, output_batch):
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        self.error = 0
+        predictions_batch = self.Forward(input_batch)
+        batch_real_values_matrix = output_batch
+
+        er = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
+        self.error = er
+
+        #Error---------------------------------------
         
         #SquaredError
         
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
         er_delta = er_delta
-        
-        '''
-        #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
-        if(self.layers[-1].activation != 'softmax'):
-            raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
-        er_delta = predictions_batch - batch_real_values_matrix #Error delta
-        '''
-        #Calculating deltas of layers----------------
 
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
         for i in range(self.size-1, 0,-1):
             self.layers[i-1].delta = self.layers[i].Backward()
+    '''
     def Learn(self, learning_rate):
         '''Using deltas to learn the net'''
         if(not self.isCompiled):
@@ -715,6 +743,8 @@ class Model:
             if self.layers[i].isTrainable:
                 self.layers[i].Learn(learning_rate)
     def Train(self, data_base, epochs, learning_rate, batch_size = 1):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
         '''Actual train function'''
         self.Compile(batch_size)
         self.batch_size = batch_size
@@ -725,6 +755,7 @@ class Model:
             counter = 0
             batch = []
             batch_count = 0 #niepotrzbne/debug
+            #if not self.isConv:
             for data in data_base:
                 batch.append(data)
                 counter = counter + 1
@@ -741,6 +772,31 @@ class Model:
                 self.Learn(learning_rate)
                 cum_error = cum_error + self.error
             cum_error = cum_error / len(data_base)
+            '''
+            elif self.isConv:
+                input_db = data_base[0]
+                output_db = data_base[1]
+                if input_db.shape[0] != output_db.shape[0]:
+                    raise Exception('Input and output sizes are not equal!')
+                counterF = 0
+                counterHowMany = input_db.shape[0] #The same as output_db.shape[0]
+                counterE = 0
+                while(counterE <= input_db.shape[0]):
+                    if counterHowMany < self.batch_size:
+                        counterE = counterF + counterHowMany
+                    else:
+                        counterE = counterF + self.batch_size
+                    input_batch = input_db[counterF:counterE]
+                    output_batch = output_db[counterF:counterE]
+                    for i in range(0, self.size):
+                        self.layers[i].batch_size = counterE - counterF
+                    self.ConvBackward(input_batch,output_batch)
+                    self.Learn(learning_rate)
+                    cum_error = cum_error + self.error
+
+                    counterF = counterF + self.batch_size
+                cum_error = cum_error / output_db.shape[0]
+            '''
             print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
         #Training ends
         for i in range(0, self.size):
