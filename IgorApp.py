@@ -205,46 +205,69 @@ if PROJECT_NUMBER == 2:
 if PROJECT_NUMBER == 3:   
     label_name = {0:'airplane',1:'automobile',2:'bird',3:'cat',4:'deer',5:'dog',6:'frog',7:'horse',8:'ship',9:'truck'}
 
-    diction = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
-    data_10000 = np.array(diction[b'data'])
-    labels_10000 = np.array(diction[b'labels'])
+    diction_1 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
+    data_1 = np.array(diction_1[b'data'])
+    labels_1 = np.array(diction_1[b'labels'])
 
-    labels_10000_one_hot = utils.turn_int_into_one_hot(labels_10000)
+    diction_2 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_2')
+    data_2 = np.array(diction_2[b'data'])
+    labels_2 = np.array(diction_2[b'labels'])
 
-    data_10000 = np.reshape(data_10000,newshape=(10000,3,1024))
-    data_10000 = np.reshape(data_10000,newshape=(10000,3,32,32))
-    data_10000 = np.transpose(data_10000,axes=(0,2,3,1))
-    data_10000 = data_10000.astype('float64') / 255.0
+    diction_3 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_3')
+    data_3 = np.array(diction_3[b'data'])
+    labels_3 = np.array(diction_3[b'labels'])
+
+    diction_4 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_4')
+    data_4 = np.array(diction_4[b'data'])
+    labels_4 = np.array(diction_4[b'labels'])
+
+    diction_5 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_5')
+    data_5 = np.array(diction_5[b'data'])
+    labels_5 = np.array(diction_5[b'labels'])
+
+    labels_1_one_hot = utils.turn_int_into_one_hot(labels_1)
+    labels_2_one_hot = utils.turn_int_into_one_hot(labels_2)
+    labels_3_one_hot = utils.turn_int_into_one_hot(labels_3)
+    labels_4_one_hot = utils.turn_int_into_one_hot(labels_4)
+    labels_5_one_hot = utils.turn_int_into_one_hot(labels_5)
+
+    dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
+    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot))
+
+    dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
+    dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+    dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
+    dataTrain_in = dataTrain_in.astype('float64') / 255.0
 
     train = []
     
-    for i in range(10000):
+    for i in range(50000):
         dataline = []
-        dataline.append(data_10000[i])
-        dataline.append(labels_10000_one_hot[i])
+        dataline.append(dataTrain_in[i])
+        dataline.append(dataTrain_out[i])
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(50,5,0,2,'sigmoid'),
-    NeurNFN.Conv2D(100,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(200,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(40,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(80,3,0,2,'sigmoid'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(1000,'sigmoid'),
     NeurNFN.Dense(10,'softmax'),
     ]
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 30, learning_rate = 0.0005, batch_size=100)
+    m2.Train(train,epochs = 8, learning_rate = 0.0002, batch_size=64)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
-        pred = m2.Forward(np.expand_dims(data_10000[i],axis=0))
+        pred = m2.Forward(np.expand_dims(dataTrain_in[i],axis=0))
 
         plt.subplot(4,4,i+1)
-        
-        plt.imshow(data_10000[i].get())
+         
+        plt.imshow(dataTrain_in[i].get())
         ax = plt.gca()
-        ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[(int)(labels_10000[i])]),fontsize=8,ha='center',transform=ax.transAxes)
+        ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(dataTrain_out[i]).item()]),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
 
