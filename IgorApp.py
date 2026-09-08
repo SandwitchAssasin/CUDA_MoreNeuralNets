@@ -232,12 +232,12 @@ if PROJECT_NUMBER == 3:
     labels_5_one_hot = utils.turn_int_into_one_hot(labels_5)
 
     dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
-    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot))
+    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot)).astype('float32')
 
     dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
     dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
     dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
-    dataTrain_in = dataTrain_in.astype('float64') / 255.0
+    dataTrain_in = dataTrain_in.astype('float32') / 255.0
 
     train = []
     
@@ -248,16 +248,20 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(40,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(80,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(15,3,0,2,'leaky_relu',0.1),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(30,3,0,2,'leaky_relu',0.1),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(60,3,0,2,'leaky_relu',0.1),
+    NeurNFN.BatchNormalization(),
+    #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(1000,'sigmoid'),
-    NeurNFN.Dense(10,'softmax'),
+    NeurNFN.Dense(128,'sigmoid'),
+    NeurNFN.Dense(10,'softmax')
     ]
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 8, learning_rate = 0.0002, batch_size=64)
+    m2.Train(train[:100],epochs = 1, learning_rate = 0.0001, batch_size=32, show_acc = True)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
