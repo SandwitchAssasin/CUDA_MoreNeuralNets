@@ -216,7 +216,7 @@ class Conv2D:
             float* part_of_output = output + p_offset;
 
             if(col < o_sq_size && row < N && k_num < num_of_kernels && c_num < channels){
-                float sum = 0.0;
+                float sum = 0.0f;
                 for(int i =0; i < i_sq_size; i++){
                     int pos_m_k = col * i_sq_size + i;
                     int pos_inp = row * i_sq_size + i;
@@ -229,7 +229,7 @@ class Conv2D:
                     }
                     sum += mod_k_value * inputs_part[pos_inp];
                 }
-                part_of_output[row * N + col] = sum;
+                part_of_output[row * o_sq_size + col] = sum;
 
             }
         }
@@ -296,7 +296,7 @@ class Conv2D:
         reshaped_kernels = np.reshape(self.kernels.copy(),newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
         func = np.RawKernel(r'''
         extern "C" __global__ 
-        void func(float* kernels, int* templ_mod_kernel, float* output, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int channels, int N, float* output_delta){
+        void func(float* kernels, int* templ_mod_kernel, float* input_delta, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int channels, int N, float* output_delta){
             int row = blockDim.y * blockIdx.y + threadIdx.y;
             int col = blockDim.x * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
@@ -307,14 +307,14 @@ class Conv2D:
 
             if(col < i_sq_size && row < N && k_num < num_of_kernels && c_num < channels){
                 long long k_offset = k_num*channels*k_size*k_size + c_num*k_size*k_size;
-                long long c_offset = k_num*N*o_sq_size;
+                long long o_offset = k_num*N*o_sq_size;
                 long long p_offset = c_num*i_sq_size*N + k_num * channels *i_sq_size * N;
 
                 float* kernel = kernels + k_offset;
-                float* output_delta_part = output_delta + c_offset;
-                float* part_of_output = output + p_offset;
+                float* output_delta_part = output_delta + o_offset;
+                float* part_of_delta_inp = input_delta + p_offset;
 
-                float sum = 0.0;
+                float sum = 0.0f;
                 for(int i =0; i < o_sq_size; i++){
                     int pos_m_k = i * i_sq_size + col;
                     int pos_d_o = row*o_sq_size + i;
@@ -327,7 +327,7 @@ class Conv2D:
                     }
                     sum += mod_k_value * output_delta_part[pos_d_o];
                 }
-                part_of_output[row * N + col] = sum;
+                part_of_delta_inp[row * i_sq_size + col] = sum;
 
             }
         }
@@ -335,7 +335,7 @@ class Conv2D:
         TILE = 16
         block = (TILE,TILE,1)
         #Tu zmienione -  w drugim grid bylo tez *self.channels
-        grid = (math.ceil(self.batch_size/block[0]),math.ceil(self.input_size*self.input_size/block[1]),self.num_of_kernels*self.channels)
+        grid = ((self.batch_size + TILE - 1)//TILE,(self.input_size*self.input_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
         #OUTPUT
         curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.input_size*self.input_size),dtype=np.float32)
         try:
@@ -399,7 +399,7 @@ class Conv2D:
                 int k_num = bk % num_of_k;
 
                 if(row < k_size * k_size && col < channels && b_num < b_size && k_num < num_of_k){
-                    float sum = 0.0;
+                    float sum = 0.0f;
 
                     long long output_offset = b_num * o_sq_size * num_of_k + k_num * o_sq_size;
                     long long input_offset = i_sq_size * channels * b_num;
