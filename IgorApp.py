@@ -248,12 +248,20 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(5,3,0,2,'leaky_relu',0.1),
-    NeurNFN.Conv2D(10,3,0,2,'leaky_relu',0.1),
-    NeurNFN.Conv2D(20,3,0,2,'leaky_relu',0.1),
+    NeurNFN.Conv2D(5,3,0,2,'linear',0.1),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(10,3,0,2,'linear',0.1),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(20,3,0,2,'linear',0.1),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(128,'relu'),
+    NeurNFN.Dense(128,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
     NeurNFN.Dense(10,'softmax')
     ]
     

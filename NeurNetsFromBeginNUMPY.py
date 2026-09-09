@@ -538,14 +538,15 @@ class BatchNormalization:
 
             self.means = inputs.mean(axis=0) #(size)
             if self.isConv:
+                print('YAHOOOO')
                 self.means = inputs.mean(axis=(0,1,2)) #(size)
             self.vars = ((inputs - self.means)**2).mean(axis=0) #(size)
             if self.isConv:
                 self.vars = ((inputs - self.means)**2).mean(axis=(0,1,2)) #(size)
-            self.epsilon = 0.00001
+            self.epsilon = 0.001
             self.normalized_x = (inputs - self.means)/np.sqrt(self.vars + self.epsilon)
             self.outputs = self.gammas * self.normalized_x + self.biases
-            self.S = self.outputs
+            self.S = self.outputs 
 
             if self.iter != 0:
                 self.running_means = (1-self.momentum)*self.running_means + self.momentum * self.means
@@ -574,8 +575,9 @@ class BatchNormalization:
             self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/self.batch_size) + self.grad_error_mean * (1/self.batch_size)
         else:
             self.grad_error_var = np.sum(self.gradient_error_normalized_x*(self.remInputs - self.means)*(-1/2)*np.float_power((self.vars + self.epsilon),-3/2),axis=(0,1,2))
-            self.grad_error_mean = np.sum(self.gradient_error_normalized_x*(-1/np.sqrt(self.vars+self.epsilon)),axis=0) + self.grad_error_var * (np.sum((-2)*(self.remInputs - self.means),axis=0)/self.batch_size)
-            self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/self.batch_size) + self.grad_error_mean * (1/self.batch_size)
+            self.grad_error_mean = np.sum(self.gradient_error_normalized_x*(-1/np.sqrt(self.vars+self.epsilon)),axis=(0,1,2)) + self.grad_error_var * (np.sum((-2)*(self.remInputs - self.means),axis=(0,1,2))/(self.batch_size*self.output_size[1]*self.output_size[2]))
+            print('ABYAHE',self.grad_error_mean.shape)
+            self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/self.batch_size) + self.grad_error_mean * (1/(self.batch_size*self.output_size[1]*self.output_size[2]))
         return self.next_delta
     def Learn(self, learning_rate):
         if self.delta is None:
