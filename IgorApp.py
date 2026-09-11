@@ -84,7 +84,7 @@ if PROJECT_NUMBER == 1:
             dataTest.append(d)
 
     #Mozliwe ze dziala, tylko po prostu nie potrafi poprawnie predictowac
-
+    '''
     l1_2 = NeurNFN.Dense(30,'linear')
     ld1 = NeurNFN.BatchNormalization()
     ld1p = NeurNFN.LeakyReLU_L(0.1)
@@ -95,16 +95,21 @@ if PROJECT_NUMBER == 1:
     ld3 = NeurNFN.BatchNormalization()
     ld3p = NeurNFN.LeakyReLU_L(0.1)
     l4_2 = NeurNFN.Dense(3,'softmax')
-
+    
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
-
-
+    '''
+    lay = [
+    NeurNFN.Dense(30,'sigmoid'),
+    NeurNFN.Dense(70,'sigmoid'),
+    NeurNFN.Dense(70,'sigmoid'),
+    NeurNFN.Dense(3,'softmax')
+    ]
     print('KETE', len(dataTrain))
     print(dataTrain)
 
     random.shuffle(dataTrain)
     m2 = NeurNFN.Model(4, lay)
-    m2.Train(dataTrain,epochs = 250, learning_rate = 0.002, batch_size=50)
+    m2.Train(dataTrain,epochs = 2000, learning_rate = 0.002, batch_size=50)
 
 
     for d in dataTest:
@@ -248,25 +253,17 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(5,3,0,2,'linear',0.1),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.1),
-    NeurNFN.Conv2D(10,3,0,2,'linear',0.1),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.1),
-    NeurNFN.Conv2D(20,3,0,2,'linear',0.1),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(5,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(10,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(128,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Dense(128,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 1, learning_rate = 0.0001, batch_size=32, show_acc = True)
+    m2.Train(train[:100],epochs = 3000, learning_rate = 0.0005, batch_size=32, show_acc = True)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
