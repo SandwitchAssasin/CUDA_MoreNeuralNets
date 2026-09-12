@@ -261,25 +261,49 @@ if PROJECT_NUMBER == 3:
     NeurNFN.Dense(128,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
+    '''
+    #TEST
+    #Forward -dziala
+    #Backward -?
+    #Learn -?
+
     inp = np.array([[1,2,0,0,1],[1,2,0,0,1],[1,2,0,0,1],[1,2,0,-1,1],[1,2,0,-1,0]],dtype=np.float32)
-    print(inp)
+    #print(inp)
     inp = np.expand_dims(inp,axis=2)
     inp = np.expand_dims(inp,axis=0)
 
-    ker = np.array([[0,1,0],[-1,1,0],[0,1,-3]],dtype=np.float32)
+    ker = np.array([[1,1,1],[1,1,1],[1,1,1]],dtype=np.float32)
     print(ker)
+
     ker = np.expand_dims(ker,axis=2)
     ker = np.expand_dims(ker,axis=0)
 
-    c = NeurNFN.Conv2D(1,3,0,1,'relu')
+    c = NeurNFN.Conv2D(1,3,0,1,'linear')
     c.Compile((5,5,1))
     c.batch_size = 1
     c.kernels = ker
     outs = np.transpose(c.Forward(inp),axes=(0,3,1,2))
-    print(outs)
+    #print(outs, c.templ_modified_kernel)
+
+    dO = np.array([[-1,2,1],[1,1,3],[0,1,-5]],dtype=np.float32)
+    print(dO)
+    dO = np.expand_dims(dO,axis=2)
+    dO = np.expand_dims(dO,axis=0)
+
+    c.SetLastDelta_Backward(dO)
+    dI = np.transpose(c.Backward(),axes=(0,3,1,2))
+
+    REAL_dI = np.zeros((5,5),dtype=np.float32)
+    for i in range(3):
+        for j in range(3):
+            REAL_dI[i:i+3,j:j+3] += ker[0,:,:,0] * dO[0,i,j,0]
+
+    print(dI)
+    print(REAL_dI)
     '''
+    
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 0, learning_rate = 0.0005, batch_size=32, show_acc = True)
+    m2.Train(train[:100],epochs = 1000, learning_rate = 0.0005, batch_size=32, show_acc = True)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
@@ -292,4 +316,4 @@ if PROJECT_NUMBER == 3:
         ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(dataTrain_out[i]).item()]),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
-    '''
+    

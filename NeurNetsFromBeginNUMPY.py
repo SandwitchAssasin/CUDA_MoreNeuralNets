@@ -13,7 +13,7 @@ def SigmoidDer(X):
     S = Sigmoid(X)*(1-Sigmoid(X))
     return S 
 def ReLU(X):
-    print('HALA',X)
+    #print('HALA',X)
     S = np.maximum(0,X)
     return S
 def ReLUDer(X):
@@ -249,7 +249,7 @@ class Conv2D:
         ''', 'func')
         TILE = 16
         block = (TILE,TILE,1)
-        grid = ((self.batch_size + TILE - 1)//TILE,(self.output_size_1d*self.output_size_1d + TILE - 1)//TILE,self.num_of_kernels*self.channels)
+        grid = ((self.output_size_1d*self.output_size_1d + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
         try:
             func(grid,block,(reshaped_kernels,self.templ_modified_kernel,output,self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,inputs))
         except Exception as e:
@@ -343,19 +343,22 @@ class Conv2D:
                     }
                     sum += mod_k_value * output_delta_part[pos_d_o];
                 }
+                //printf("row %d\n",col);
                 part_of_delta_inp[row * i_sq_size + col] = sum;
 
             }
         }
         ''', 'func')
         TILE = 16
-        block = (TILE,TILE,1)
+        block = (16,16,1)
         #Tu zmienione -  w drugim grid bylo tez *self.channels
-        grid = ((self.batch_size + TILE - 1)//TILE,(self.input_size*self.input_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
+        #print('LLLLL',(self.input_size*self.input_size + TILE - 1)//TILE, self.input_size)
+        grid = ((self.input_size*self.input_size + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
         #OUTPUT
         curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.input_size*self.input_size),dtype=np.float32)
         #print('lAK',curr_nc_next_delta_flattened.dtype)
         try:
+            #print(self.input_size*self.input_size)
             func(grid,block,(reshaped_kernels,
                              self.templ_modified_kernel,
                              curr_nc_next_delta_flattened,
@@ -368,10 +371,12 @@ class Conv2D:
                              curr_nc_delta))
         except np.cuda.runtime.CUDARuntimeError as e:
             print(e)
+        #print(curr_nc_next_delta_flattened)
         #print('B',np.max(np.abs(curr_nc_next_delta_flattened)))
         curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(0,2,1))
         curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened.copy(),newshape=(self.num_of_kernels,self.channels,self.input_size,self.input_size,self.batch_size)) #(batch_size,x,x,num_of_kernels,channels)
         curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(4,0,2,3,1)) #(batch_size,num_of_kernels,x,x,channels)
+        
         next_delta = np.sum(curr_nc_next_delta_flattened,axis=1)
         #print('O',np.max(np.abs(self.delta)),np.max(np.abs(next_delta)))
         #print('M',next_delta.dtype)
