@@ -253,17 +253,33 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(5,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(10,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(5,3,0,1,'relu'),
+    NeurNFN.Conv2D(10,3,0,1,'relu'),
+    NeurNFN.Conv2D(20,3,0,1,'relu'),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     NeurNFN.Dense(128,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
-    
+    inp = np.array([[1,2,0,0,1],[1,2,0,0,1],[1,2,0,0,1],[1,2,0,-1,1],[1,2,0,-1,0]],dtype=np.float32)
+    print(inp)
+    inp = np.expand_dims(inp,axis=2)
+    inp = np.expand_dims(inp,axis=0)
+
+    ker = np.array([[0,1,0],[-1,1,0],[0,1,-3]],dtype=np.float32)
+    print(ker)
+    ker = np.expand_dims(ker,axis=2)
+    ker = np.expand_dims(ker,axis=0)
+
+    c = NeurNFN.Conv2D(1,3,0,1,'relu')
+    c.Compile((5,5,1))
+    c.batch_size = 1
+    c.kernels = ker
+    outs = np.transpose(c.Forward(inp),axes=(0,3,1,2))
+    print(outs)
+    '''
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 3000, learning_rate = 0.0005, batch_size=32, show_acc = True)
+    m2.Train(train[:100],epochs = 0, learning_rate = 0.0005, batch_size=32, show_acc = True)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
@@ -276,4 +292,4 @@ if PROJECT_NUMBER == 3:
         ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(dataTrain_out[i]).item()]),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
-
+    '''
