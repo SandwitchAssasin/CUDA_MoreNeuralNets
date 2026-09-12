@@ -253,12 +253,12 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
 
     lay = [
-    NeurNFN.Conv2D(5,3,0,1,'relu'),
-    NeurNFN.Conv2D(10,3,0,1,'relu'),
-    NeurNFN.Conv2D(20,3,0,1,'relu'),
+    NeurNFN.Conv2D(15,3,0,2,'relu'),
+    NeurNFN.Conv2D(30,3,0,2,'relu'),
+    NeurNFN.Conv2D(60,3,0,2,'relu'),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(128,'sigmoid'),
+    NeurNFN.Dense(200,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
     '''
@@ -303,7 +303,7 @@ if PROJECT_NUMBER == 3:
     '''
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 1000, learning_rate = 0.0005, batch_size=32, show_acc = True)
+    m2.Train(train[:10],epochs = 100, learning_rate = 0.001, batch_size=32, show_acc = True)
 
     plt.figure(figsize=(11,9))
     for i in range(16):
