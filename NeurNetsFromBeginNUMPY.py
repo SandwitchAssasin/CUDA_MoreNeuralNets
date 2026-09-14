@@ -1,4 +1,5 @@
 import cupy as np
+import numpy as NUMPY
 import math
 import matplotlib.pyplot as plt
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
@@ -119,6 +120,12 @@ class Dense:
             summed_delta = self.learn_delta.mean(axis=0, keepdims=True)
             deltaWeight = np.zeros(shape=(self.input_size,self.delta.shape[1]))
             deltaWeight = deltaWeight + self.remInputs.T@self.learn_delta
+
+            #ADAM
+            B1 = 0.1
+            B2 = 0.001
+            eps = 0.0001
+
             #Updating weights and biases 
             wT = self.weights.T - learning_rate*deltaWeight.astype(np.float32)
             #print('T',self.weights.dtype, self.biases.dtype)
@@ -138,6 +145,7 @@ class Conv2D:
         self.activation = activation
         self.optional_alpha = optional_alpha
         self.isTrainable = True
+        self.isTraining = True
         self.batch_size = 0
         
     def Compile(self, input_shape):
@@ -192,7 +200,11 @@ class Conv2D:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
+        print(self.batch_size)
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels),dtype=np.float32)
+
+        #if self.isTraining:
+        inputs = np.ascontiguousarray(inputs)
         temp_inp = inputs.copy()
         #padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
 
@@ -207,6 +219,7 @@ class Conv2D:
         inputs = np.reshape(inputs,newshape=(self.channels,self.batch_size,self.input_size*self.input_size))
 
         reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
+        reshaped_kernels = np.ascontiguousarray(reshaped_kernels)
 
         output = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.output_size_1d*self.output_size_1d),dtype=np.float32)
         func = np.RawKernel(r'''
@@ -261,7 +274,18 @@ class Conv2D:
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
-
+        output = np.ascontiguousarray(output)
+        '''
+        else:
+            #Inference on CPU
+            output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels),dtype=np.float32)
+            for bat in range(self.batch_size):
+                for n_of_k in range(self.num_of_kernels):
+                    for chan in range(self.channels):
+                        for oy in range(self.output_size_1d):
+                            for ox in range(self.output_size_1d):
+                                output[bat,oy,ox,n_of_k] += NUMPY.sum(inputs[bat,oy:oy+self.kernel_size,ox:ox+self.kernel_size,chan] * self.kernels[n_of_k,chan,:,:])
+        '''
 
         self.output = output
         for b in range(self.num_of_kernels):
@@ -278,6 +302,9 @@ class Conv2D:
                 self.Y = LeakyReLU(self.S, self.optional_alpha)
             case 'softmax':
                 self.Y = Softmax(self.S)
+        #if self.batch_size == 1:
+            #print('C1',self.S)
+            #print('C2',self.Y)
         return self.Y
         #Forward dziala
     def SetLastDelta_Backward(self, error_delta):
@@ -397,8 +424,8 @@ class Conv2D:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            self.learn_delta = derv.astype(np.float32).copy() * self.delta.astype(np.float32).copy() #(batch_size,output_s,output_s,num_of_kernels)
-            rem_learn_delta = self.learn_delta.copy()
+            self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+            rem_learn_delta = self.learn_delta
 
             rem_learn_delta = np.transpose(rem_learn_delta,axes=(3,1,2,0))#(num_of_kernels,batch_size,output_s,output_s)
             rem_learn_delta = np.reshape(rem_learn_delta, newshape=(self.num_of_kernels,self.batch_size,self.output_size_1d*self.output_size_1d))#(num_of_kernels,batch_size,output_s*output_s)
@@ -471,11 +498,12 @@ class Conv2D:
                 #kernel_delta = (self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             except Exception as e:
                 print(e)
-            kernel_delta = np.sum(kernel_delta,axis=0) #(self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
+            kernel_delta = np.mean(kernel_delta,axis=0) #(self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             kernel_delta = np.transpose(kernel_delta,axes=(0,2,1))#(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
             kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             #Updating weights and biases
-            summed_delta_for_biases = np.mean(self.learn_delta.copy(),axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = np.mean(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            #print(kernel_delta)
             #print('C',np.max(np.abs(self.kernels)),np.max(np.abs(self.biases)))
             #print('D', kernel_delta.dtype, mod_inputs.dtype, rem_learn_output.dtype)
             self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
@@ -712,6 +740,17 @@ class Model:
                 self.layers[i].batch_size = self.batch_size
         self.layer_outputSizes = [l.output_size for l in self.layers]
         self.isCompiled = True
+    def skinForward(self,inputs):
+        batch_input = []
+        batch_input.append(inputs[0,:,:,:])
+        for i in range(30):
+            #dummy_input = np.random.normal(loc=0,scale=0.3,size=inputs[0,:,:,:].shape,dtype=np.float32)\
+            dummy_input = np.zeros(shape=inputs[0,:,:,:].shape,dtype=np.float32)
+            batch_input.append(dummy_input)
+        batch_input = np.array(batch_input)
+        #print('DEFENSE', batch_input)
+        preds = self.Forward(batch_input)
+        return preds[0]
     def Forward(self, inputs):
         '''Inputs->outputs'''
         if(not self.isCompiled):
@@ -770,6 +809,8 @@ class Model:
             #print(self.layers[i-1].delta)
         if show_acc:
             self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
+            print(predictions_batch)
+            print(batch_real_values_matrix)
     '''
     def ConvBackward(self, input_batch, output_batch):
         if(not self.isCompiled):
@@ -867,6 +908,8 @@ class Model:
         #Training ends
         for i in range(0, self.size):
             if isinstance(self.layers[i], BatchNormalization):
+                self.layers[i].isTraining = False
+            if isinstance(self.layers[i], Conv2D):
                 self.layers[i].isTraining = False
 
 
