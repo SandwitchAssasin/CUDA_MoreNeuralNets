@@ -200,7 +200,7 @@ class Conv2D:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
-        print(self.batch_size)
+        #print(self.batch_size)
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels),dtype=np.float32)
 
         #if self.isTraining:
@@ -264,7 +264,7 @@ class Conv2D:
         block = (TILE,TILE,1)
         grid = ((self.output_size_1d*self.output_size_1d + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
         try:
-            func(grid,block,(reshaped_kernels,self.templ_modified_kernel,output,self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,inputs))
+            func(grid,block,(np.ascontiguousarray(reshaped_kernels),self.templ_modified_kernel,np.ascontiguousarray(output),self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,np.ascontiguousarray(inputs)))
         except Exception as e:
             print(e)
         #print('A',np.max(np.abs(output)))
@@ -386,16 +386,16 @@ class Conv2D:
         #print('lAK',curr_nc_next_delta_flattened.dtype)
         try:
             #print(self.input_size*self.input_size)
-            func(grid,block,(reshaped_kernels,
+            func(grid,block,(np.ascontiguousarray(reshaped_kernels),
                              self.templ_modified_kernel,
-                             curr_nc_next_delta_flattened,
+                             np.ascontiguousarray(curr_nc_next_delta_flattened),
                              self.kernel_size,
                              self.input_size*self.input_size,
                              self.output_size_1d*self.output_size_1d,
                              self.num_of_kernels,
                              self.channels,
                              self.batch_size,
-                             curr_nc_delta))
+                             np.ascontiguousarray(curr_nc_delta)))
         except np.cuda.runtime.CUDARuntimeError as e:
             print(e)
         #print(curr_nc_next_delta_flattened)
@@ -480,13 +480,14 @@ class Conv2D:
                 }
             }
             ''', 'func')
+            
             TILE = 16
             block = (TILE,TILE,1)
             grid = ((self.channels + TILE - 1)//TILE,(self.kernel_size*self.kernel_size + TILE - 1)//TILE,self.batch_size*self.num_of_kernels)
             try:
-                func(grid,block,(kernel_delta,
-                                mod_inputs,
-                               rem_learn_delta,
+                func(grid,block,(np.ascontiguousarray(kernel_delta),
+                                np.ascontiguousarray(mod_inputs),
+                               np.ascontiguousarray(rem_learn_delta),
                               self.input_size*self.input_size,
                               self.output_size_1d*self.output_size_1d,
                               self.num_of_kernels,
@@ -740,6 +741,7 @@ class Model:
                 self.layers[i].batch_size = self.batch_size
         self.layer_outputSizes = [l.output_size for l in self.layers]
         self.isCompiled = True
+    '''
     def skinForward(self,inputs):
         batch_input = []
         batch_input.append(inputs[0,:,:,:])
@@ -751,6 +753,7 @@ class Model:
         #print('DEFENSE', batch_input)
         preds = self.Forward(batch_input)
         return preds[0]
+    '''
     def Forward(self, inputs):
         '''Inputs->outputs'''
         if(not self.isCompiled):
@@ -809,8 +812,8 @@ class Model:
             #print(self.layers[i-1].delta)
         if show_acc:
             self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
-            print(predictions_batch)
-            print(batch_real_values_matrix)
+            #print(predictions_batch)
+            #print(batch_real_values_matrix)
     '''
     def ConvBackward(self, input_batch, output_batch):
         if(not self.isCompiled):

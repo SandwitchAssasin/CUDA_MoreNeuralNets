@@ -254,9 +254,11 @@ if PROJECT_NUMBER == 3:
         #print(dataline[1])
         #NeurNFN.BatchNormalization(),
     lay = [
-    NeurNFN.Conv2D(15,3,0,2,'relu'),
-    NeurNFN.Conv2D(30,3,0,2,'relu'),
-    NeurNFN.Conv2D(60,3,0,2,'relu'),
+    
+    NeurNFN.Conv2D(15,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(30,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(60,3,0,2,'sigmoid'),
+    
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     NeurNFN.Dense(200,'sigmoid'),
@@ -291,7 +293,7 @@ if PROJECT_NUMBER == 3:
     
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:30],epochs = 100, learning_rate = 0.0015, batch_size=32, show_acc = True)
+    m2.Train(train[:1000],epochs = 100, learning_rate = 0.005, batch_size=32, show_acc = True)
 
     imagMat = []
     realValMat = []
@@ -306,7 +308,7 @@ if PROJECT_NUMBER == 3:
     print(np.argmax(realValMat,axis=1))
 
     for i in range(30):
-        pred = m2.skinForward(np.expand_dims(train[i][0],axis=0))
+        pred = m2.Forward(np.expand_dims(train[i][0],axis=0))
         real = train[i][1]
         #print(np.argmax(pred,axis=1),np.argmax(real))
         print(np.argmax(pred),np.argmax(real))
