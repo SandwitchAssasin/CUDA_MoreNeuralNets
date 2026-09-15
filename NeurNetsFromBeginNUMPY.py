@@ -204,7 +204,6 @@ class Conv2D:
         padded_inputs = np.zeros(shape=(self.batch_size,self.input_size + 2*self.padding,self.input_size + 2*self.padding,self.channels),dtype=np.float32)
 
         #if self.isTraining:
-        inputs = np.ascontiguousarray(inputs)
         temp_inp = inputs.copy()
         #padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
 
@@ -219,7 +218,6 @@ class Conv2D:
         inputs = np.reshape(inputs,newshape=(self.channels,self.batch_size,self.input_size*self.input_size))
 
         reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
-        reshaped_kernels = np.ascontiguousarray(reshaped_kernels)
 
         output = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.output_size_1d*self.output_size_1d),dtype=np.float32)
         func = np.RawKernel(r'''
@@ -274,7 +272,6 @@ class Conv2D:
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
-        output = np.ascontiguousarray(output)
         '''
         else:
             #Inference on CPU
@@ -288,8 +285,8 @@ class Conv2D:
         '''
 
         self.output = output
-        for b in range(self.num_of_kernels):
-            self.output[:,:,:,b] += self.biases[b]
+        reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels))
+        self.output += reshaped_biases
         self.S = self.output
         match self.activation:
             case 'linear':
@@ -508,6 +505,7 @@ class Conv2D:
             #print('C',np.max(np.abs(self.kernels)),np.max(np.abs(self.biases)))
             #print('D', kernel_delta.dtype, mod_inputs.dtype, rem_learn_output.dtype)
             self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+            #Hashowac jak BN
             self.biases = self.biases - learning_rate*summed_delta_for_biases
 
 '''
@@ -607,7 +605,7 @@ class BatchNormalization:
             self.S = self.outputs
         if (self.outputs > 1000).any() and self.debugBool:
             self.debugBool = False
-        return self.outputs
+        return self.outputs.astype(np.float32)
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
@@ -623,16 +621,16 @@ class BatchNormalization:
             self.grad_error_mean = np.sum(self.gradient_error_normalized_x*(-1/np.sqrt(self.vars+self.epsilon)),axis=(0,1,2)) + self.grad_error_var * (np.sum((-2)*(self.remInputs - self.means),axis=(0,1,2))/(self.batch_size*self.output_size[1]*self.output_size[2]))
             #print('ABYAHE',self.grad_error_mean.shape)
             self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/self.batch_size) + self.grad_error_mean * (1/(self.batch_size*self.output_size[1]*self.output_size[2]))
-        return self.next_delta
+        return self.next_delta.astype(np.float32)
     def Learn(self, learning_rate):
         if self.delta is None:
             raise Exception("THERE IS NO DELTA! Use Backward before Learn")
         else:
-            summed_delta_gammas = np.sum(self.delta * self.normalized_x,axis=0)
-            summed_delta = np.sum(self.delta,axis=0)
+            summed_delta_gammas = np.mean(self.delta * self.normalized_x,axis=0)
+            summed_delta = np.mean(self.delta,axis=0)
             if self.isConv:
-                summed_delta_gammas = np.sum(self.delta * self.normalized_x,axis=(0,1,2))
-                summed_delta = np.sum(self.delta,axis=(0,1,2))
+                summed_delta_gammas = np.mean(self.delta * self.normalized_x,axis=(0,1,2))
+                summed_delta = np.mean(self.delta,axis=(0,1,2))
             self.gammas = self.gammas - learning_rate*summed_delta_gammas
             self.biases = self.biases - learning_rate*summed_delta
 class Sigmoid_L:
@@ -646,12 +644,12 @@ class Sigmoid_L:
         self.remInputs = inputs
         self.outputs = Sigmoid(inputs)
         self.S = self.outputs
-        return self.outputs
+        return self.outputs.astype(np.float32)
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
         next_delta = self.delta * SigmoidDer(self.remInputs)
-        return next_delta
+        return next_delta.astype(np.float32)
 class ReLU_L:
     def __init__(self):
         self.isTrainable = False
@@ -663,12 +661,12 @@ class ReLU_L:
         self.remInputs = inputs
         self.outputs = ReLU(inputs)
         self.S = self.outputs
-        return self.outputs
+        return self.outputs.astype(np.float32)
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
         next_delta = self.delta * ReLUDer(self.remInputs)
-        return next_delta
+        return next_delta.astype(np.float32)
 class LeakyReLU_L:
     def __init__(self, alpha):
         self.isTrainable = False
@@ -681,12 +679,12 @@ class LeakyReLU_L:
         self.remInputs = inputs
         self.outputs = LeakyReLU(inputs, self.alpha)
         self.S = self.outputs
-        return self.outputs
+        return self.outputs.astype(np.float32)
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
         next_delta = self.delta * LeakyReLUDer(self.remInputs, self.alpha)
-        return next_delta
+        return next_delta.astype(np.float32)
 class Flatten:
     def __init__(self):
         self.isTrainable = False
@@ -845,6 +843,40 @@ class Model:
         for i in range(0, self.size):
             if self.layers[i].isTrainable:
                 self.layers[i].Learn(learning_rate)
+    def Evaluate(self, data_base):
+        #Robi lepszy forward, liczy procent dobrych predykcji
+        good_shots_eval = 0
+        curr_acc_eval = 0
+
+        cum_error = 0
+        batches = []
+        restOfDataB = len(data_base)
+        counter = 0
+        batch = []
+        batch_count = 0 #niepotrzbne/debug
+        #if not self.isConv:
+        for data in data_base:
+            batch.append(data)
+            counter = counter + 1
+            restOfDataB = restOfDataB - 1
+            if counter >= self.batch_size or restOfDataB <= 0:
+                counter = 0
+                batches.append(batch.copy())
+                batch = []
+        for batch in batches:
+            list_batch_in = []
+            list_batch_out = []
+            for d in batch:
+                list_batch_in.append(d[0])
+                list_batch_out.append(d[1])
+            list_batch_in = np.array(list_batch_in)
+            list_batch_out = np.array(list_batch_out)
+            list_batch_out = np.argmax(list_batch_out,axis=1)
+            outs = self.Forward(list_batch_in)
+            outs = np.argmax(outs,axis=1)
+            good_shots_eval += np.sum(list_batch_out == outs)
+        curr_acc = good_shots_eval / len(data_base)
+        print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e

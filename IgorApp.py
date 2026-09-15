@@ -230,6 +230,10 @@ if PROJECT_NUMBER == 3:
     data_5 = np.array(diction_5[b'data'])
     labels_5 = np.array(diction_5[b'labels'])
 
+    diction_test = utils.unpickle('cifar-10-python/cifar-10-batches-py/test_batch')
+    data_test = np.array(diction_5[b'data'])
+    labels_test = np.array(diction_5[b'labels'])
+
     labels_1_one_hot = utils.turn_int_into_one_hot(labels_1)
     labels_2_one_hot = utils.turn_int_into_one_hot(labels_2)
     labels_3_one_hot = utils.turn_int_into_one_hot(labels_3)
@@ -244,7 +248,16 @@ if PROJECT_NUMBER == 3:
     dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
     dataTrain_in = dataTrain_in.astype('float32') / 255.0
 
+    dataTest_in = data_test
+    dataTest_out = utils.turn_int_into_one_hot(labels_test)
+
+    dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,1024))
+    dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,32,32))
+    dataTest_in = np.transpose(dataTest_in,axes=(0,2,3,1))
+    dataTest_in = dataTest_in.astype('float32') / 255.0
+
     train = []
+    test = []
     
     for i in range(50000):
         dataline = []
@@ -253,70 +266,55 @@ if PROJECT_NUMBER == 3:
         train.append(dataline)
         #print(dataline[1])
         #NeurNFN.BatchNormalization(),
-    '''
+    for i in range(10000):
+        dataline = []
+        dataline.append(dataTest_in[i])
+        dataline.append(dataTest_out[i])
+        test.append(dataline)
+    
+    #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
     lay = [
     
-    NeurNFN.Conv2D(15,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(30,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(60,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(15,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(30,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(60,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
     
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     NeurNFN.Dense(200,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
+    
     '''
-    #TEST
-    #Forward -dziala
-    #Backward -dziala
-    #Learn -dziala
     lay = [    
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(200,'sigmoid'),
     NeurNFN.Dense(150,'sigmoid'),
+    NeurNFN.Dense(300,'sigmoid'),
+    NeurNFN.Dense(200,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
-
-    
+    '''
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 20, learning_rate = 0.005, batch_size=32, show_acc = True)
-    '''
-    imagMat = []
-    realValMat = []
-    for i in range(30):
-        realValMat.append(train[i][1])
-        imagMat.append(train[i][0])
-    imagMat = np.array(imagMat, dtype=np.float32)
-    realValMat = np.array(realValMat, dtype=np.float32)
-    
-    print('jasmi')
-    print(np.round(m2.Forward(imagMat) - realValMat,3))
-    print(np.argmax(m2.Forward(imagMat),axis=1))
-    print(np.argmax(realValMat,axis=1))
-    
-    for i in range(30):
-        pred = m2.Forward(np.expand_dims(train[i][0],axis=0))
-        real = train[i][1]
-        #print(np.argmax(pred,axis=1),np.argmax(real))
-        print(np.argmax(pred),np.argmax(real))
-    plt.figure(figsize=(11,9))
-    imagMat[10:30] = np.zeros(shape=imagMat[10:30].shape,dtype=np.float32)
-    realValMat[10:30] = np.zeros(shape=realValMat[10:30].shape,dtype=np.float32)
-    print(np.round(m2.Forward(imagMat) - realValMat,3))
-    print(np.argmax(m2.Forward(imagMat),axis=1))
-    print(np.argmax(realValMat,axis=1))
-    '''
+    m2.Train(train,epochs = 2, learning_rate = 0.0005, batch_size=32, show_acc = True)
+    m2.Evaluate(test)
+
     plt.figure(figsize=(11,9))
     for i in range(16):
-        r = random.randint(0,40000)
-        pred = m2.Forward(np.expand_dims(dataTrain_in[r],axis=0))
-        real = dataTrain_out[r]
+        r = random.randint(0,8000)
+        pred = m2.Forward(np.expand_dims(dataTest_in[r],axis=0))
+        real = dataTest_out[r]
 
         plt.subplot(4,4,i+1)
          
-        plt.imshow(dataTrain_in[r].get())
+        plt.imshow(dataTest_in[r].get())
         ax = plt.gca()
         ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(real).item()]),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
