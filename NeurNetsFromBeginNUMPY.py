@@ -4,7 +4,7 @@ import math
 import matplotlib.pyplot as plt
 
 #'SGD' 'ADAM'
-GLOBAL_OPTIMIZER = 'SGD'
+GLOBAL_OPTIMIZER = 'ADAM'
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 def Sigmoid(X):
@@ -221,6 +221,13 @@ class Conv2D:
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
         self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
         self.biases = np.zeros(shape = (self.num_of_kernels),dtype=np.float32)
+
+        if GLOBAL_OPTIMIZER == 'ADAM':
+            self.t = 0
+            self.m_t_kernels = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
+            self.m_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
+            self.v_t_kernels = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
+            self.v_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
 
     def Forward(self, inputs):
         '''inputs->outputs'''
@@ -515,12 +522,34 @@ class Conv2D:
             kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             #Updating weights and biases
             summed_delta_for_biases = np.mean(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)
-            #print(kernel_delta)
-            #print('C',np.max(np.abs(self.kernels)),np.max(np.abs(self.biases)))
-            #print('D', kernel_delta.dtype, mod_inputs.dtype, rem_learn_output.dtype)
+
             self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
-            #Hashowac jak BN
             self.biases = self.biases - learning_rate*summed_delta_for_biases
+
+            if GLOBAL_OPTIMIZER == 'SGD':
+                self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+                self.biases = self.biases - learning_rate*summed_delta_for_biases
+            elif GLOBAL_OPTIMIZER == 'ADAM':
+                #ADAM
+                B1 = 0.1
+                B2 = 0.001
+                eps = 0.0001
+
+                self.t = self.t + 1
+                g_kernels = kernel_delta.astype(np.float32)
+                self.m_t_kernels = B1*g_kernels + (1-B1)*self.m_t_kernels
+                self.v_t_kernels = B2*(np.pow(g_kernels,2)) + (1-B2)*self.v_t_kernels
+
+                g_biases = summed_delta_for_biases.astype(np.float32)
+                self.m_t_biases = B1*g_biases + (1-B1)*self.m_t_biases
+                self.v_t_biases = B2*(np.pow(g_biases,2)) + (1-B2)*self.v_t_biases
+
+                learn_and_Beta_term = (learning_rate * np.sqrt(1 - (1 - B2)**self.t) * (1/(1 - (1 - B1)**self.t)))
+                adam_g_kernels = learn_and_Beta_term * self.m_t_kernels/np.sqrt(self.v_t_kernels + eps)
+                adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
+
+                self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
+                self.biases = self.biases - adam_g_biases.astype(np.float32)
 
 '''
 class LayerNormalization:
