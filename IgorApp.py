@@ -5,7 +5,9 @@ import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 import random 
 
-PROJECT_NUMBER = 3
+print(np.cuda.runtime.getDeviceCount())
+d = np.cuda.runtime.getDeviceProperties(0)
+PROJECT_NUMBER = 1
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -84,7 +86,7 @@ if PROJECT_NUMBER == 1:
             dataTest.append(d)
 
     #Mozliwe ze dziala, tylko po prostu nie potrafi poprawnie predictowac
-    '''
+    
     l1_2 = NeurNFN.Dense(30,'linear')
     ld1 = NeurNFN.BatchNormalization()
     ld1p = NeurNFN.LeakyReLU_L(0.1)
@@ -97,6 +99,7 @@ if PROJECT_NUMBER == 1:
     l4_2 = NeurNFN.Dense(3,'softmax')
     
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
+    
     '''
     lay = [
     NeurNFN.Dense(30,'sigmoid'),
@@ -104,16 +107,18 @@ if PROJECT_NUMBER == 1:
     NeurNFN.Dense(70,'sigmoid'),
     NeurNFN.Dense(3,'softmax')
     ]
+    '''
     print('KETE', len(dataTrain))
     print(dataTrain)
 
     random.shuffle(dataTrain)
     m2 = NeurNFN.Model(4, lay)
-    m2.Train(dataTrain,epochs = 2000, learning_rate = 0.002, batch_size=50)
+    m2.Train(dataTrain,epochs = 40, learning_rate = 0.002, batch_size=50)
 
 
     for d in dataTest:
         predictions = m2.Forward(d[0])
+        print(type(predictions))
         real = np.array(d[1])
         print(irises_res[(int)(np.argmax(real))], ":", irises_res[(int)(np.argmax(predictions))], ":" , np.round(BladPredykcji(predictions,real),2))
 if PROJECT_NUMBER == 2:
@@ -272,38 +277,42 @@ if PROJECT_NUMBER == 3:
         dataline.append(dataTest_out[i])
         test.append(dataline)
     
+
     #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
+    '''
     lay = [
     
-    NeurNFN.Conv2D(15,3,0,2,'linear'),
+    NeurNFN.Conv2D(20,3,0,2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(30,3,0,2,'linear'),
+    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(40,3,0,2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(60,3,0,2,'linear'),
+    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(80,3,0,2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
+    NeurNFN.LeakyReLU_L(0.1),
     
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(200,'sigmoid'),
+    NeurNFN.Dense(128,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
     NeurNFN.Dense(10,'softmax')
     ]
-    
     '''
+    
     lay = [    
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     NeurNFN.Dense(150,'sigmoid'),
-    NeurNFN.Dense(300,'sigmoid'),
-    NeurNFN.Dense(200,'sigmoid'),
+    NeurNFN.Dense(150,'sigmoid'),
+    NeurNFN.Dense(150,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
-    '''
+    
     
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 2, learning_rate = 0.0005, batch_size=32, show_acc = True)
+    m2.Train(train,epochs = 10, learning_rate = 0.0005, batch_size=32, show_acc = True)
     m2.Evaluate(test)
 
     plt.figure(figsize=(11,9))

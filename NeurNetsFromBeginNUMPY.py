@@ -2,6 +2,9 @@ import cupy as np
 import numpy as NUMPY
 import math
 import matplotlib.pyplot as plt
+
+#'SGD' 'ADAM'
+GLOBAL_OPTIMIZER = 'SGD'
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 def Sigmoid(X):
@@ -52,18 +55,25 @@ class Dense:
         if not isinstance(input_size,int):
             raise Exception('Wrong input size')
         self.input_size = input_size
-        self.weights = np.random.normal(loc=0,scale=0.2,size=(self.output_size,self.input_size),dtype=np.float32)
+        self.weights = np.random.normal(loc=0,scale=0.2,size=(self.input_size,self.output_size),dtype=np.float32)
         self.biases = np.random.normal(loc=0,scale=0.2,size=self.output_size,dtype=np.float32)
         #print(self.weights)
         #For ReLU use below
         #self.biases = np.zeros((1,self.output_size),dtype=np.float32)
+        if GLOBAL_OPTIMIZER == 'ADAM':
+            self.t = 0
+            self.m_t_weights = np.zeros((self.input_size,self.output_size),dtype=np.float32)
+            self.m_t_biases = np.zeros(self.output_size,dtype=np.float32)
+            self.v_t_weights = np.zeros((self.input_size,self.output_size),dtype=np.float32)
+            self.v_t_biases = np.zeros(self.output_size,dtype=np.float32)
+
 
     def Forward(self, inputs):
         '''inputs->outputs'''
 
         self.remInputs = inputs
         self.batch_size = inputs.shape[0]
-        self.S = inputs @ self.weights.T + np.tile(self.biases,(self.batch_size,1))
+        self.S = inputs @ self.weights + np.tile(self.biases,(self.batch_size,1))
         match self.activation:
             case 'linear':
                 self.Y = self.S.copy()
@@ -96,7 +106,7 @@ class Dense:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        wage_l_delta_prod =  (self.delta.astype(np.float32) * derv.astype(np.float32)) @ self.weights.astype(np.float32)
+        wage_l_delta_prod =  (self.delta * derv) @ self.weights.T
         next_delta = wage_l_delta_prod #The delta of [k-1] layer
         #print(np.max(np.abs(self.weights)),np.max(np.abs(self.biases)))
         return next_delta
@@ -118,20 +128,35 @@ class Dense:
             self.learn_delta = derv * self.delta
             #We sum both the delta for biases and the delta for weights in the whole batch
             summed_delta = self.learn_delta.mean(axis=0, keepdims=True)
-            deltaWeight = np.zeros(shape=(self.input_size,self.delta.shape[1]))
-            deltaWeight = deltaWeight + self.remInputs.T@self.learn_delta
+            deltaWeight = self.remInputs.T@self.learn_delta
 
-            #ADAM
-            B1 = 0.1
-            B2 = 0.001
-            eps = 0.0001
 
             #Updating weights and biases 
-            wT = self.weights.T - learning_rate*deltaWeight.astype(np.float32)
-            #print('T',self.weights.dtype, self.biases.dtype)
-            #print('O',np.max(np.abs(self.delta)),np.max(np.abs(self.biases)))
-            self.weights = wT.T
-            self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
+
+            if GLOBAL_OPTIMIZER == 'SGD':
+                self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
+                self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
+            elif GLOBAL_OPTIMIZER == 'ADAM':
+                #ADAM
+                B1 = 0.1
+                B2 = 0.001
+                eps = 0.0001
+
+                self.t = self.t + 1
+                g_weights = deltaWeight.astype(np.float32)
+                self.m_t_weights = B1*g_weights + (1-B1)*self.m_t_weights
+                self.v_t_weights = B2*(np.pow(g_weights,2)) + (1-B2)*self.v_t_weights
+
+                g_biases = summed_delta.astype(np.float32)
+                self.m_t_biases = B1*g_biases + (1-B1)*self.m_t_biases
+                self.v_t_biases = B2*(np.pow(g_biases,2)) + (1-B2)*self.v_t_biases
+
+                learn_and_Beta_term = (learning_rate * np.sqrt(1 - (1 - B2)**self.t) * (1/(1 - (1 - B1)**self.t)))
+                adam_g_weights = learn_and_Beta_term * self.m_t_weights/np.sqrt(self.v_t_weights + eps)
+                adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
+
+                self.weights = self.weights - adam_g_weights.astype(np.float32)
+                self.biases = self.biases - adam_g_biases.astype(np.float32)
 
 class Conv2D:
     #PRZY DUZYCH OBRAZACH BEDZIE TRZEBA ZMIENIC INT32 NA INT64 (LONG INT)
@@ -272,17 +297,6 @@ class Conv2D:
         output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
-        '''
-        else:
-            #Inference on CPU
-            output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels),dtype=np.float32)
-            for bat in range(self.batch_size):
-                for n_of_k in range(self.num_of_kernels):
-                    for chan in range(self.channels):
-                        for oy in range(self.output_size_1d):
-                            for ox in range(self.output_size_1d):
-                                output[bat,oy,ox,n_of_k] += NUMPY.sum(inputs[bat,oy:oy+self.kernel_size,ox:ox+self.kernel_size,chan] * self.kernels[n_of_k,chan,:,:])
-        '''
 
         self.output = output
         reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels))
