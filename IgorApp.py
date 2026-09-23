@@ -280,38 +280,53 @@ if PROJECT_NUMBER == 3:
     
 
     #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
-    
+    '''
     lay = [
     
-    NeurNFN.Conv2D(20,4,0,2,'linear'),
+    NeurNFN.Conv2D(32,3,0,2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(0.1),
-    NeurNFN.Conv2D(40,3,0,2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.1),
-    NeurNFN.Conv2D(80,3,0,2,'linear'),
+    NeurNFN.Conv2D(64,3,0,2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(0.1),
     
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
+    NeurNFN.Dense(128,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.1),
     NeurNFN.Dense(10,'softmax')
     ]
-    
+    '''
     '''
     lay = [    
     NeurNFN.Flatten(),
-    NeurNFN.Dense(150,'sigmoid'),
-    NeurNFN.Dense(150,'sigmoid'),
-    NeurNFN.Dense(150,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
     '''
     
-    m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 20, learning_rate = 0.0005, batch_size=32, show_acc = True)
-    m2.Evaluate(test)
+    lay = [
+    NeurNFN.Conv2D(20,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.Conv2D(40,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.Conv2D(80,3,0,2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
 
+    NeurNFN.Flatten(),
+    NeurNFN.Dense(128,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.Dense(10,'softmax'),
+    ]
+    
+    m2 = NeurNFN.Model((32,32,3), lay)
+    m2.Train(train,epochs = 10, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Evaluate(test)
+    
     plt.figure(figsize=(11,9))
     for i in range(16):
         r = random.randint(0,8000)
