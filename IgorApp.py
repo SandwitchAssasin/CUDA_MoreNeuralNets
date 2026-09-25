@@ -284,19 +284,17 @@ if PROJECT_NUMBER == 3:
     
     lay = [
     
-    NeurNFN.Conv2D(32,3,'a',2,'leaky_relu',0.2),
-    NeurNFN.Conv2D(32,3,'a',2,'leaky_relu',0.2),
-    
+    NeurNFN.Conv2D(100,3,'a',2,'relu',0.2),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
+    #NeurNFN.BatchNormalization(),
     NeurNFN.Dense(10,'softmax')
     ]
     
     '''
     lay = [  
     NeurNFN.Flatten(),
-    NeurNFN.Dense(100,'sigmoid'),
-    NeurNFN.Dense(100,'sigmoid'),
+    NeurNFN.Dense(30,'sigmoid'),
     NeurNFN.Dense(10,'softmax')
     ]
     '''
@@ -321,7 +319,7 @@ if PROJECT_NUMBER == 3:
     '''
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 500, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train[:100],epochs = 4000, learning_rate = 0.001, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
@@ -343,28 +341,23 @@ if PROJECT_NUMBER == 4:
 
 
     kernel_size = 3
-    input_size = 10
-    output_size_1d = 4
+    input_size = 5
+    output_size_1d = 2
     strides = 2
 
-    templ_kernel = np.full((kernel_size,kernel_size),-1,dtype=np.int32) 
     #Making template mod kernel
-    templ_modified_kernel = np.full((output_size_1d*output_size_1d,input_size*input_size),-1,dtype=np.int32) 
-    for c in range(kernel_size):
-        for w in range(kernel_size):
-            templ_kernel[c,w] = c * kernel_size + w
-    for i in range(output_size_1d):
-        for j in range(output_size_1d):
-            templ_small_kernel = np.full((input_size,input_size),-1,dtype=np.int32)
-            templ_small_kernel[strides*i:kernel_size + strides*i,strides*j:kernel_size + strides*j] = templ_kernel
-            templ_small_kernel = templ_small_kernel.flatten()
-            templ_modified_kernel[i*output_size_1d+j,:] = templ_small_kernel
-    for w in range(input_size * input_size):
-        index = 0
-        for c in range(output_size_1d * output_size_1d):
-            if templ_modified_kernel[c,w] == -1:
-                index = index + 1
-        if index == output_size_1d * output_size_1d:
-            print('BAM')
+    stempl_back_kernel = np.full((output_size_1d,output_size_1d),-1,dtype=np.int32) 
+    for c in range(output_size_1d):
+        for w in range(output_size_1d):
+            stempl_back_kernel[c,w] = c * output_size_1d + w
+    templ_modified_back_kernel = np.full((kernel_size*kernel_size,input_size*input_size),-1,dtype=np.int32) 
+    for i in range(kernel_size):
+        for j in range(kernel_size):
+            templ_back_kernel = np.full((input_size,input_size),-1,dtype=np.int32)
+            templ_back_kernel[i:output_size_1d*strides + i:strides,j:output_size_1d*strides + j:strides] = stempl_back_kernel
+            templ_back_kernel = templ_back_kernel.flatten()
+            templ_modified_back_kernel[i*kernel_size+j,:] = templ_back_kernel
+    np.set_printoptions(threshold = np.inf)
+    print(templ_modified_back_kernel)
             
     

@@ -140,10 +140,11 @@ class Dense:
 
             #Updating weights and biases 
 
-            if GLOBAL_OPTIMIZER == 'a':
-                self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
-                self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
-            elif GLOBAL_OPTIMIZER == 'SGD':
+            if GLOBAL_OPTIMIZER == 'SGD':
+                if self.activation != 'softmax':
+                    self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
+                    self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
+            elif GLOBAL_OPTIMIZER == 'a':
                 #ADAM
                 B1 = 0.1
                 B2 = 0.001
@@ -205,8 +206,9 @@ class Conv2D:
         #Template kernel
         self.templ_kernel = np.full((self.kernel_size,self.kernel_size),-1,dtype=np.int32) 
 
-
+       
         #Making template mod kernel
+        #TRZEBA DODAC PADDING
         self.templ_modified_kernel = np.full((self.output_size_1d*self.output_size_1d,self.input_size*self.input_size),-1,dtype=np.int32) 
         for c in range(self.kernel_size):
             for w in range(self.kernel_size):
@@ -253,7 +255,7 @@ class Conv2D:
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
-        self.remInputs = inputs.copy()
+        self.remInputs = inputs.copy(order='C')
         #if self.isTraining:
         #padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
 
@@ -262,16 +264,16 @@ class Conv2D:
         
         #Preparing inputs
         shap = inputs.shape
-        inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
+        inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3]),order='C') #(batch_size,x*x,channels)
         inputs = np.transpose(inputs,axes=(2,0,1))#(channels,batch_size,x*x)
-        inputs = np.reshape(inputs,newshape=(self.channels,self.batch_size,self.input_size*self.input_size))
+        inputs = np.reshape(inputs,newshape=(self.channels,self.batch_size,self.input_size*self.input_size),order='C')
 
-        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
+        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')
 
         output = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.output_size_1d*self.output_size_1d),dtype=np.float32)
         func = np.RawKernel(r'''
         extern "C" __global__ 
-        void func(int debug_count, float* kernels, int* templ_mod_kernel, float* output, int k_size, int i_sq_size, int o_sq_size, int o_size, int num_of_kernels, int channels, int N, float* inputs){
+        void func(const float* kernels, const int* templ_mod_kernel, float* output, int k_size, int i_sq_size, int o_sq_size, int o_size, int num_of_kernels, int channels, int N, const float* inputs){
             int row = blockDim.y * blockIdx.y + threadIdx.y;
             int col = blockDim.x * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
@@ -285,15 +287,15 @@ class Conv2D:
             long long c_offset = c_num*N*i_sq_size;
             long long p_offset = k_num*channels*N*o_sq_size + c_num*N*o_sq_size;
 
-            float* kernel = kernels + k_offset;
-            float* inputs_part = inputs + c_offset;
+            const float* kernel = kernels + k_offset;
+            const float* inputs_part = inputs + c_offset;
             float* part_of_output = output + p_offset;
 
             if(col < o_sq_size && row < N && k_num < num_of_kernels && c_num < channels){
                 //atomic_add(&debug_count,1);
                 float sum = 0.0f;
                 for(int i =0; i < i_sq_size; i++){
-                    int pos_m_k = col * i_sq_size + i;
+                    int pos_m_k = i * o_sq_size + col;
                     int pos_inp = row * i_sq_size + i;
                     float mod_k_value = 0.0f;
                     if(templ_mod_kernel[pos_m_k] == -1){
@@ -303,6 +305,7 @@ class Conv2D:
                         mod_k_value = kernel[templ_mod_kernel[pos_m_k]];
                     }
                     sum += mod_k_value * inputs_part[pos_inp];
+                    //printf("A %d %d B %d %d out %d %d\n",pos_m_k/i_sq_size,pos_m_k%i_sq_size,pos_inp/o_sq_size,pos_inp%o_sq_size,row,col);
                 }
                 part_of_output[row * o_sq_size + col] = sum;
 
@@ -312,23 +315,22 @@ class Conv2D:
         TILE = 16
         block = (TILE,TILE,1)
         grid = ((self.output_size_1d*self.output_size_1d + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
-        a = 0
         try:
-            func(grid,block,(a,np.ascontiguousarray(reshaped_kernels),np.ascontiguousarray(self.templ_modified_kernel),np.ascontiguousarray(output),self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,np.ascontiguousarray(inputs)))
+            func(grid,block,(np.ascontiguousarray(reshaped_kernels),np.ascontiguousarray(self.templ_modified_kernel.T),np.ascontiguousarray(output),self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,np.ascontiguousarray(inputs)))
         except Exception as e:
             print(e)
         np.cuda.Stream.null.synchronize()
 
         #Finishing outputs
         output = np.transpose(output,axes=(1,0,2))#(b_size,num_of_k*channels,o*o)
-        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d))
-        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d))#(batch_size,num_of_kernels,channels,o,o)
+        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d),order='C')
+        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d),order='C')#(batch_size,num_of_kernels,channels,o,o)
         output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
 
         output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
 
         self.output = output
-        reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels))
+        reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
         self.output += reshaped_biases
         self.S = self.output
         match self.activation:
@@ -364,19 +366,20 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy() #(batch_size,output_s,output_s,num_of_kernels)
+        self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
         #Delta po przejsciu przez backwars ulega zniszczeniu
         next_delta = np.zeros(shape=(self.batch_size,self.input_size,self.input_size,self.channels),dtype=np.float32)
         curr_nc_delta = self.learn_delta #(batch_size,o,o,num_of_kernels)
-        curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.batch_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels)) #(batch_size,o*o,num_of_kernels)
+        curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.batch_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels),order='C') #(batch_size,o*o,num_of_kernels)
         curr_nc_delta = np.transpose(curr_nc_delta,axes=(2,0,1)) #(num_of_kernels,batch_size,o*o)
+
         #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
         #Tu blad jakis
         #self.kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
-        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size))
+        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')
         func = np.RawKernel(r'''
         extern "C" __global__ 
-        void func(float* kernels, int* templ_mod_kernel, float* input_delta, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int channels, int N, float* output_delta){
+        void func(const float* kernels, const int* templ_mod_kernel, float* input_delta, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int channels, int N, const float* output_delta){
             int row = blockDim.y * blockIdx.y + threadIdx.y;
             int col = blockDim.x * blockIdx.x + threadIdx.x;
             int third_dim = blockIdx.z;
@@ -390,8 +393,8 @@ class Conv2D:
                 long long o_offset = k_num*N*o_sq_size;
                 long long d_i_offset = third_dim*N*i_sq_size;
 
-                float* kernel = kernels + k_offset;
-                float* output_delta_part = output_delta + o_offset;
+                const float* kernel = kernels + k_offset;
+                const float* output_delta_part = output_delta + o_offset;
                 float* part_of_delta_inp = input_delta + d_i_offset;
 
                 float sum = 0.0f;
@@ -436,7 +439,7 @@ class Conv2D:
         np.cuda.Stream.null.synchronize()
 
         curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(0,2,1))
-        curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size,self.input_size,self.batch_size)) #(batch_size,x,x,num_of_kernels,channels)
+        curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size,self.input_size,self.batch_size),order='C') #(batch_size,x,x,num_of_kernels,channels)
         curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(4,0,2,3,1)) #(batch_size,num_of_kernels,x,x,channels)
         
         next_delta = np.sum(curr_nc_next_delta_flattened,axis=1)
@@ -461,25 +464,27 @@ class Conv2D:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy() #(batch_size,output_s,output_s,num_of_kernels)
-            rem_learn_delta = self.learn_delta
+            self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+            rem_learn_delta = self.learn_delta.copy(order='C')
 
             rem_learn_delta = np.transpose(rem_learn_delta,axes=(3,1,2,0))#(num_of_kernels,batch_size,output_s,output_s)
-            rem_learn_delta = np.reshape(rem_learn_delta, newshape=(self.num_of_kernels,self.batch_size,self.output_size_1d*self.output_size_1d))#(num_of_kernels,batch_size,output_s*output_s)
+
+            rem_learn_delta = np.reshape(rem_learn_delta, newshape=(self.num_of_kernels,self.batch_size,self.output_size_1d*self.output_size_1d),order='C')#(num_of_kernels,batch_size,output_s*output_s)
+
             rem_learn_delta = np.transpose(rem_learn_delta,axes=(1,0,2))#(batch_size,num_of_kernels,output_s*output_s)
-            
+
 
             kernel_delta = np.zeros((self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size,self.channels),dtype=np.float32)
 
 
             shap = self.remInputs.shape
-            mod_inputs = np.reshape(self.remInputs,newshape=(shap[0],shap[1]*shap[2],shap[3])) #(batch_size,x*x,channels)
+            mod_inputs = np.reshape(self.remInputs,newshape=(shap[0],shap[1]*shap[2],shap[3]),order='C') #(batch_size,x*x,channels)
 
 
             #Moze tu jest blad gdzies
             func = np.RawKernel(r'''
             extern "C" __global__ 
-            void func(float* kernel_delta, float* input, float* output, int i_sq_size, int o_sq_size, int num_of_k, int b_size, int k_size, int channels, int* templ_back_kernel){
+            void func(float* kernel_delta, const float* input, const float* output, int i_sq_size, int o_sq_size, int num_of_k, int b_size, int k_size, int channels, const int* templ_back_kernel){
                 int row = blockIdx.y * blockDim.y + threadIdx.y;
                 int col = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -496,8 +501,8 @@ class Conv2D:
                     int kern_offset = k_size*k_size*channels*k_num + k_size*k_size*channels*num_of_k*b_num;
 
 
-                    float* output_part = output + output_offset;
-                    float* input_part = input + input_offset;
+                    const float* output_part = output + output_offset;
+                    const float* input_part = input + input_offset;
                     float* kern_part = kernel_delta + kern_offset;
 
 
@@ -540,9 +545,11 @@ class Conv2D:
             except Exception as e:
                 print('T',e)
             np.cuda.Stream.null.synchronize()
+            #kernel_delta = (self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             kernel_delta = np.sum(kernel_delta,axis=0) #(self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             kernel_delta = np.transpose(kernel_delta,axes=(0,2,1))#(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
-            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size))#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+
+            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),order='C')#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
             #Updating weights and biases
             summed_delta_for_biases = np.sum(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)
 
@@ -657,7 +664,7 @@ class BatchNormalization:
             self.vars = ((inputs - self.means)**2).mean(axis=0) #(size)
             if self.isConv:
                 self.vars = ((inputs - self.means)**2).mean(axis=(0,1,2)) #(size)
-            self.epsilon = 0.001
+            self.epsilon = 0.000001
             self.normalized_x = (inputs - self.means)/np.sqrt(self.vars + self.epsilon)
             self.outputs = self.gammas * self.normalized_x + self.biases
             self.S = self.outputs 
@@ -688,7 +695,7 @@ class BatchNormalization:
             self.grad_error_var = np.sum(self.gradient_error_normalized_x*(self.remInputs - self.means)*(-1/2)*np.float_power((self.vars + self.epsilon),-3/2),axis=(0,1,2))
             self.grad_error_mean = np.sum(self.gradient_error_normalized_x*(-1/np.sqrt(self.vars+self.epsilon)),axis=(0,1,2)) + self.grad_error_var * (np.sum((-2)*(self.remInputs - self.means),axis=(0,1,2))/(self.batch_size*self.output_size[1]*self.output_size[2]))
 
-            self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/self.batch_size) + self.grad_error_mean * (1/(self.batch_size*self.output_size[1]*self.output_size[2]))
+            self.next_delta = self.gradient_error_normalized_x * (1/np.sqrt(self.vars + self.epsilon)) + self.grad_error_var * (2*(self.remInputs - self.means)/(self.batch_size*self.output_size[1]*self.output_size[2])) + self.grad_error_mean * (1/(self.batch_size*self.output_size[1]*self.output_size[2]))
         return self.next_delta.astype(np.float32)
     def Learn(self, learning_rate):
         if self.delta is None:
@@ -787,13 +794,13 @@ class Flatten:
     def Forward(self, inputs):
         self.batch_size = inputs.shape[0]
         self.remInputs = inputs
-        self.outputs = np.reshape(inputs,(self.batch_size,self.input_shape[0]*self.input_shape[1]*self.input_shape[2]))
+        self.outputs = np.reshape(inputs,(self.batch_size,self.input_shape[0]*self.input_shape[1]*self.input_shape[2]),order='C')
         self.S = self.outputs
         return self.outputs
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
-        next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]))
+        next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         return next_delta
 class Model:
     def __init__(self, input_size, layers, batch_size = 1):
