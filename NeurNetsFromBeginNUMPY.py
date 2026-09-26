@@ -1,5 +1,5 @@
 import cupy as np
-import numpy as NUMPY
+import cupyx.scipy.sparse as cps
 import math
 import matplotlib.pyplot as plt
 
@@ -7,48 +7,6 @@ import matplotlib.pyplot as plt
 GLOBAL_OPTIMIZER = 'SGD'
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
-def Sigmoid(X):
-    shap = X.shape
-    #print('I: ',X)
-    lX = X.flatten()
-    #print('II: ',lX)
-    S = 1/(1+np.exp(-lX, dtype=np.float32))
-    S = S.reshape(shap)
-    #print('III: ',S)
-    return S
-def SigmoidDer(X):
-    #print('I: ',X)
-    S = Sigmoid(X)*(1-Sigmoid(X))
-    #print('II: ',S)
-    return S 
-def ReLU(X):
-    #print('HALA',X)
-    S = np.maximum(0,X)
-    return S
-def ReLUDer(X):
-    S = X.copy()
-    S[S <= 0] = 0
-    S[S > 0] = 1
-    return S
-def LeakyReLU(X, alpha):
-    S = np.maximum(alpha*X,X)
-    return S
-def LeakyReLUDer(X, alpha):
-    S = X.copy()
-    S[S <= 0] = alpha
-    S[S > 0] = 1
-    return S
-def Softmax(X):
-    
-    S = np.zeros(shape=X.shape, dtype=np.float32)
-    dims = X.shape
-    #print('I: ',X)
-    z = np.exp(X, dtype = np.float32)
-    z_ = np.sum(z,axis=1)
-    S = (z.T/z_).T #Simply dividing each batch by its z_[i]
-    #print('II: ',S)
-    return S 
-
 class Dense:
     def __init__(self, size, activation = 'linear', optional_alpha = 0):
         self.output_size = size
@@ -255,71 +213,43 @@ class Conv2D:
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
-        self.remInputs = inputs.copy(order='C')
-        #if self.isTraining:
-        #padded_inputs[:,self.padding:self.input_size + self.padding,self.padding:self.input_size + self.padding,:] = temp_inp
+        self.remInputs_C = inputs.copy(order='C')
+ 
 
-        self.output = np.zeros(shape=(self.batch_size,self.output_size_1d,self.output_size_1d,self.num_of_kernels),dtype=np.float32)
-        #inputs = (batch_size, x,x,channels)
-        
+
+        #inputs = (batch_size,x,x,channels)
+        #outputs = (batch_size,o,o,num_of_k)
+        #Making sparse templ_mod_kernel
+        mod_kernels = np.transpose(self.kernels.copy(),axes=(0,3,1,2)) #(n_of_k,c,k,k)
+        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')#(n_of_k*c,k*k)
+        print('L1',mod_kernels.shape)
+        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*c*o^2,k*k)
+        print('L2',mod_kernels.shape)
+        mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
+        print('LLEE',mod_kernels[0:30])
+
+        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C').flatten(order='C') + 1).astype(np.float32)
+        templ_mod_kernel = np.reshape(templ_mod_kernel,newshape=(len(templ_mod_kernel)))
+        print('V',templ_mod_kernel.shape)
+        row = np.zeros(len(templ_mod_kernel))
+        col = np.arange(len(templ_mod_kernel))
+        sparse_mat = cps.csr_matrix((templ_mod_kernel,(row,col)),dtype=np.float32) #(1,o^2*x^2)
+        sparse_mat.eliminate_zeros()
+
+        sparse_mat = cps.vstack([sparse_mat]*self.num_of_kernels*self.channels,format='csr')#(c*n_of_k,o^2*x^2)
+        sparse_mat.data[:] = mod_kernels.copy(order='C')#(c*n_of_k,o^2*x^2)
+        #Tu risky
+        sparse_mat.shape = (self.num_of_kernels*self.output_size_1d*self.output_size_1d, self.channels*self.input_size*self.input_size)
+        #sparse_mat = cps.csr_matrix((sparse_mat.data,sparse_mat.indices,sparse_mat.indptr),shape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d, self.channels*self.input_size*self.input_size))
+
+        #Making inputs
+        inputs = np.reshape(inputs,newshape=())
+
+        #Output
+        #output = sparse_mat @ 
+
         #Preparing inputs
-        shap = inputs.shape
-        inputs = np.reshape(inputs,newshape=(shap[0],shap[1]*shap[2],shap[3]),order='C') #(batch_size,x*x,channels)
-        inputs = np.transpose(inputs,axes=(2,0,1))#(channels,batch_size,x*x)
-        inputs = np.reshape(inputs,newshape=(self.channels,self.batch_size,self.input_size*self.input_size),order='C')
-
-        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')
-
-        output = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.output_size_1d*self.output_size_1d),dtype=np.float32)
-        func = np.RawKernel(r'''
-        extern "C" __global__ 
-        void func(const float* kernels, const int* templ_mod_kernel, float* output, int k_size, int i_sq_size, int o_sq_size, int o_size, int num_of_kernels, int channels, int N, const float* inputs){
-            int row = blockDim.y * blockIdx.y + threadIdx.y;
-            int col = blockDim.x * blockIdx.x + threadIdx.x;
-            int third_dim = blockIdx.z;
-
-
-            int k_num = third_dim / channels;
-            int c_num = third_dim % channels;
-
-
-            long long k_offset = k_num*channels*k_size*k_size + c_num *k_size*k_size;
-            long long c_offset = c_num*N*i_sq_size;
-            long long p_offset = k_num*channels*N*o_sq_size + c_num*N*o_sq_size;
-
-            const float* kernel = kernels + k_offset;
-            const float* inputs_part = inputs + c_offset;
-            float* part_of_output = output + p_offset;
-
-            if(col < o_sq_size && row < N && k_num < num_of_kernels && c_num < channels){
-                //atomic_add(&debug_count,1);
-                float sum = 0.0f;
-                for(int i =0; i < i_sq_size; i++){
-                    int pos_m_k = i * o_sq_size + col;
-                    int pos_inp = row * i_sq_size + i;
-                    float mod_k_value = 0.0f;
-                    if(templ_mod_kernel[pos_m_k] == -1){
-                        mod_k_value = 0.0f;
-                    }
-                    else{
-                        mod_k_value = kernel[templ_mod_kernel[pos_m_k]];
-                    }
-                    sum += mod_k_value * inputs_part[pos_inp];
-                    //printf("A %d %d B %d %d out %d %d\n",pos_m_k/i_sq_size,pos_m_k%i_sq_size,pos_inp/o_sq_size,pos_inp%o_sq_size,row,col);
-                }
-                part_of_output[row * o_sq_size + col] = sum;
-
-            }
-        }
-        ''', 'func')
-        TILE = 16
-        block = (TILE,TILE,1)
-        grid = ((self.output_size_1d*self.output_size_1d + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
-        try:
-            func(grid,block,(np.ascontiguousarray(reshaped_kernels),np.ascontiguousarray(self.templ_modified_kernel.T),np.ascontiguousarray(output),self.kernel_size,self.input_size*self.input_size,self.output_size_1d*self.output_size_1d,self.output_size_1d,self.num_of_kernels,self.channels,self.batch_size,np.ascontiguousarray(inputs)))
-        except Exception as e:
-            print(e)
-        np.cuda.Stream.null.synchronize()
+        
 
         #Finishing outputs
         output = np.transpose(output,axes=(1,0,2))#(b_size,num_of_k*channels,o*o)
@@ -368,75 +298,7 @@ class Conv2D:
                 derv = np.ones(shape=self.S.shape)
         self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
         #Delta po przejsciu przez backwars ulega zniszczeniu
-        next_delta = np.zeros(shape=(self.batch_size,self.input_size,self.input_size,self.channels),dtype=np.float32)
-        curr_nc_delta = self.learn_delta #(batch_size,o,o,num_of_kernels)
-        curr_nc_delta = np.reshape(curr_nc_delta,newshape=(self.batch_size,self.output_size_1d*self.output_size_1d,self.num_of_kernels),order='C') #(batch_size,o*o,num_of_kernels)
-        curr_nc_delta = np.transpose(curr_nc_delta,axes=(2,0,1)) #(num_of_kernels,batch_size,o*o)
-
-        #mod_kernels.shape = (num_of_kernels,channels,o*o,x*x)
-        #Tu blad jakis
-        #self.kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
-        reshaped_kernels = np.reshape(self.kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')
-        func = np.RawKernel(r'''
-        extern "C" __global__ 
-        void func(const float* kernels, const int* templ_mod_kernel, float* input_delta, int k_size, int i_sq_size, int o_sq_size, int num_of_kernels, int channels, int N, const float* output_delta){
-            int row = blockDim.y * blockIdx.y + threadIdx.y;
-            int col = blockDim.x * blockIdx.x + threadIdx.x;
-            int third_dim = blockIdx.z;
-
-            int k_num = third_dim / channels;
-            int c_num = third_dim % channels;
-
-
-            if(col < i_sq_size && row < N && k_num < num_of_kernels && c_num < channels && third_dim < channels*num_of_kernels){
-                long long k_offset = third_dim * k_size*k_size;
-                long long o_offset = k_num*N*o_sq_size;
-                long long d_i_offset = third_dim*N*i_sq_size;
-
-                const float* kernel = kernels + k_offset;
-                const float* output_delta_part = output_delta + o_offset;
-                float* part_of_delta_inp = input_delta + d_i_offset;
-
-                float sum = 0.0f;
-                for(int i = 0; i < o_sq_size; i++){
-                    int pos_m_k = i * i_sq_size + col;
-                    int pos_d_o = row*o_sq_size + i;
-                    float mod_k_value = 0.0f;
-                    if(templ_mod_kernel[pos_m_k] == -1){
-                        mod_k_value = 0.0f;
-                    }
-                    else{
-                        mod_k_value = kernel[templ_mod_kernel[pos_m_k]];
-                    }
-                    sum += mod_k_value * output_delta_part[pos_d_o];
-                }
-                //printf("row %d\n",col);
-                part_of_delta_inp[row * i_sq_size + col] = sum;
-
-            }
-        }
-        ''', 'func')
-        TILE = 16
-        block = (16,16,1)
-        #Tu zmienione -  w drugim grid bylo tez *self.channels
-        grid = ((self.input_size*self.input_size + TILE - 1)//TILE,(self.batch_size + TILE - 1)//TILE,self.num_of_kernels*self.channels)
-        #OUTPUT
-        curr_nc_next_delta_flattened = np.zeros(shape=(self.num_of_kernels*self.channels,self.batch_size,self.input_size*self.input_size),dtype=np.float32)
-        try:
-            #print(self.input_size*self.input_size)
-            func(grid,block,(np.ascontiguousarray(reshaped_kernels),
-                             np.ascontiguousarray(self.templ_modified_kernel),
-                             np.ascontiguousarray(curr_nc_next_delta_flattened),
-                             self.kernel_size,
-                             self.input_size*self.input_size,
-                             self.output_size_1d*self.output_size_1d,
-                             self.num_of_kernels,
-                             self.channels,
-                             self.batch_size,
-                             np.ascontiguousarray(curr_nc_delta)))
-        except np.cuda.runtime.CUDARuntimeError as e:
-            print(e)
-        np.cuda.Stream.null.synchronize()
+        
 
         curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(0,2,1))
         curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size,self.input_size,self.batch_size),order='C') #(batch_size,x,x,num_of_kernels,channels)
@@ -465,86 +327,7 @@ class Conv2D:
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
             self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
-            rem_learn_delta = self.learn_delta.copy(order='C')
-
-            rem_learn_delta = np.transpose(rem_learn_delta,axes=(3,1,2,0))#(num_of_kernels,batch_size,output_s,output_s)
-
-            rem_learn_delta = np.reshape(rem_learn_delta, newshape=(self.num_of_kernels,self.batch_size,self.output_size_1d*self.output_size_1d),order='C')#(num_of_kernels,batch_size,output_s*output_s)
-
-            rem_learn_delta = np.transpose(rem_learn_delta,axes=(1,0,2))#(batch_size,num_of_kernels,output_s*output_s)
-
-
-            kernel_delta = np.zeros((self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size,self.channels),dtype=np.float32)
-
-
-            shap = self.remInputs.shape
-            mod_inputs = np.reshape(self.remInputs,newshape=(shap[0],shap[1]*shap[2],shap[3]),order='C') #(batch_size,x*x,channels)
-
-
-            #Moze tu jest blad gdzies
-            func = np.RawKernel(r'''
-            extern "C" __global__ 
-            void func(float* kernel_delta, const float* input, const float* output, int i_sq_size, int o_sq_size, int num_of_k, int b_size, int k_size, int channels, const int* templ_back_kernel){
-                int row = blockIdx.y * blockDim.y + threadIdx.y;
-                int col = blockIdx.x * blockDim.x + threadIdx.x;
-
-                int bk = blockIdx.z;
-
-                int b_num = bk / num_of_k;
-                int k_num = bk % num_of_k;
-
-                if(row < k_size * k_size && col < channels && b_num < b_size && k_num < num_of_k){
-                    float sum = 0.0f;
-
-                    int output_offset = b_num * o_sq_size * num_of_k + k_num * o_sq_size;
-                    int input_offset = i_sq_size * channels * b_num;
-                    int kern_offset = k_size*k_size*channels*k_num + k_size*k_size*channels*num_of_k*b_num;
-
-
-                    const float* output_part = output + output_offset;
-                    const float* input_part = input + input_offset;
-                    float* kern_part = kernel_delta + kern_offset;
-
-
-
-                    for(int i = 0; i < i_sq_size; i++){
-                        int pos_m_k = row * i_sq_size + i;
-                        int pos_inp = i * channels + col;
-                        float mod_k_value = 0.0f;
-
-                        if(templ_back_kernel[pos_m_k] == -1){
-                            mod_k_value = 0.0f;
-                        }
-                        else{
-                            mod_k_value = output_part[templ_back_kernel[pos_m_k]];
-                        }
-                        sum += mod_k_value * input_part[pos_inp];
-                    }
-                    kern_part[row * channels + col] = sum;
-                    
-                }
-            }
-            ''', 'func')
-            
-            TILE = 16
-            block = (TILE,TILE,1)
-            grid = ((self.channels + TILE - 1)//TILE,(self.kernel_size*self.kernel_size + TILE - 1)//TILE,self.batch_size*self.num_of_kernels)
-            try:
-                func(grid,block,(np.ascontiguousarray(kernel_delta),
-                              np.ascontiguousarray(mod_inputs),
-                              np.ascontiguousarray(rem_learn_delta),
-                              self.input_size*self.input_size,
-                              self.output_size_1d*self.output_size_1d,
-                              self.num_of_kernels,
-                              self.batch_size,
-                              self.kernel_size,
-                              self.channels,
-                              np.ascontiguousarray(self.templ_modified_back_kernel)
-                              ))
-                #kernel_delta = (self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
-            except Exception as e:
-                print('T',e)
-            np.cuda.Stream.null.synchronize()
+          
             #kernel_delta = (self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             kernel_delta = np.sum(kernel_delta,axis=0) #(self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
             kernel_delta = np.transpose(kernel_delta,axes=(0,2,1))#(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
@@ -1045,3 +828,44 @@ class Model:
 
 
 #Sigmoid wiec wyjscia sa od [0,1]
+def Sigmoid(X):
+    shap = X.shape
+    #print('I: ',X)
+    lX = X.flatten()
+    #print('II: ',lX)
+    S = 1/(1+np.exp(-lX, dtype=np.float32))
+    S = S.reshape(shap)
+    #print('III: ',S)
+    return S
+def SigmoidDer(X):
+    #print('I: ',X)
+    S = Sigmoid(X)*(1-Sigmoid(X))
+    #print('II: ',S)
+    return S 
+def ReLU(X):
+    #print('HALA',X)
+    S = np.maximum(0,X)
+    return S
+def ReLUDer(X):
+    S = X.copy()
+    S[S <= 0] = 0
+    S[S > 0] = 1
+    return S
+def LeakyReLU(X, alpha):
+    S = np.maximum(alpha*X,X)
+    return S
+def LeakyReLUDer(X, alpha):
+    S = X.copy()
+    S[S <= 0] = alpha
+    S[S > 0] = 1
+    return S
+def Softmax(X):
+    
+    S = np.zeros(shape=X.shape, dtype=np.float32)
+    dims = X.shape
+    #print('I: ',X)
+    z = np.exp(X, dtype = np.float32)
+    z_ = np.sum(z,axis=1)
+    S = (z.T/z_).T #Simply dividing each batch by its z_[i]
+    #print('II: ',S)
+    return S 
