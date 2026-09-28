@@ -299,17 +299,11 @@ if PROJECT_NUMBER == 3:
     NeurNFN.Dense(10,'softmax')
     ]
     '''
-    '''
+    
     lay = [
-    NeurNFN.Conv2D(20,3,0,2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
-    NeurNFN.Conv2D(40,3,0,2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
-    NeurNFN.Conv2D(80,3,0,2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.Conv2D(20,3,0,2,'relu'),
+    NeurNFN.Conv2D(40,3,0,2,'relu'),
+    NeurNFN.Conv2D(80,3,0,2,'relu'),
 
     NeurNFN.Flatten(),
     NeurNFN.Dense(128,'linear'),
@@ -317,10 +311,10 @@ if PROJECT_NUMBER == 3:
     NeurNFN.LeakyReLU_L(0.3),
     NeurNFN.Dense(10,'softmax'),
     ]
-    '''
+    
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 4000, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train,epochs = 15, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))

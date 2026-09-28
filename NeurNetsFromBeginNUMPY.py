@@ -4,7 +4,7 @@ import math
 import matplotlib.pyplot as plt
 
 #'SGD' 'ADAM'
-GLOBAL_OPTIMIZER = 'SGD'
+GLOBAL_OPTIMIZER = 'ADAM'
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 class Dense:
@@ -26,7 +26,7 @@ class Dense:
         #print(self.weights)
         #For ReLU use below
         #self.biases = np.zeros((1,self.output_size),dtype=np.float32)
-        if GLOBAL_OPTIMIZER == 'SGD':
+        if GLOBAL_OPTIMIZER == 'ADAM':
             self.t = 0
             self.m_t_weights = np.zeros((self.input_size,self.output_size),dtype=np.float32)
             self.m_t_biases = np.zeros(self.output_size,dtype=np.float32)
@@ -98,10 +98,10 @@ class Dense:
 
             #Updating weights and biases 
 
-            if GLOBAL_OPTIMIZER == 'b':
+            if GLOBAL_OPTIMIZER == 'SGD':
                 self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
                 self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
-            elif GLOBAL_OPTIMIZER == 'a':
+            elif GLOBAL_OPTIMIZER == 'ADAM':
                 #ADAM
                 B1 = 0.1
                 B2 = 0.001
@@ -120,9 +120,8 @@ class Dense:
                 adam_g_weights = learn_and_Beta_term * self.m_t_weights/np.sqrt(self.v_t_weights + eps)
                 adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
 
-                if self.activation != 'softmax':
-                    self.weights = self.weights - adam_g_weights.astype(np.float32)
-                    self.biases = self.biases - adam_g_biases.astype(np.float32)
+                self.weights = self.weights - adam_g_weights.astype(np.float32)
+                self.biases = self.biases - adam_g_biases.astype(np.float32)
 
 class Conv2D:
     #PRZY DUZYCH OBRAZACH BEDZIE TRZEBA ZMIENIC INT32 NA INT64 (LONG INT)
