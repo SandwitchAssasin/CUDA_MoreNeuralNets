@@ -220,31 +220,24 @@ class Conv2D:
         #inputs = (batch_size,x,x,channels)
         #outputs = (batch_size,o,o,num_of_k)
         #Making sparse templ_mod_kernel
-        mod_kernels = np.transpose(self.kernels.copy(),axes=(0,3,1,2)) #(n_of_k,c,k,k)
-        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels*self.channels,self.kernel_size*self.kernel_size),order='C')#(n_of_k*c,k*k)
-        print('L1',mod_kernels.shape)
-        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*c*o^2,k*k)
-        print('L2',mod_kernels.shape)
-        mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
-        print('LLEE',mod_kernels[0:30])
+        mod_kernels = np.transpose(self.kernels.copy(order='C'),axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
-        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C').flatten(order='C') + 1).astype(np.float32)
-        templ_mod_kernel = np.reshape(templ_mod_kernel,newshape=(len(templ_mod_kernel)))
-        print('V',templ_mod_kernel.shape)
-        row = np.zeros(len(templ_mod_kernel))
-        col = np.arange(len(templ_mod_kernel))
-        sparse_mat = cps.csr_matrix((templ_mod_kernel,(row,col)),dtype=np.float32) #(1,o^2*x^2)
+        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+        mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
+
+        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
+        sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
         sparse_mat.eliminate_zeros()
 
-        sparse_mat = cps.vstack([sparse_mat]*self.num_of_kernels*self.channels,format='csr')#(c*n_of_k,o^2*x^2)
-        sparse_mat.data[:] = mod_kernels.copy(order='C')#(c*n_of_k,o^2*x^2)
-        #Tu risky
-        sparse_mat.shape = (self.num_of_kernels*self.output_size_1d*self.output_size_1d, self.channels*self.input_size*self.input_size)
-        #sparse_mat = cps.csr_matrix((sparse_mat.data,sparse_mat.indices,sparse_mat.indptr),shape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d, self.channels*self.input_size*self.input_size))
+        sparse_mat = cps.vstack([sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
+        sparse_mat = cps.hstack([sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
+        sparse_mat.data[:] = mod_kernels.copy(order='C')#(n_of_k*o^2,c*x^2)
+
 
         #Making inputs
-        inputs = np.reshape(inputs,newshape=())
-
+        inputs = np.transpose(inputs,axes=(3,1,2,0)) #(c,i,i,B)
+        inputs = np.reshape(inputs,newshape=(self.channels*self.input_size*self.input_size,self.batch_size)) #(c*i*i,B)
         #Output
         #output = sparse_mat @ 
 
@@ -252,12 +245,9 @@ class Conv2D:
         
 
         #Finishing outputs
-        output = np.transpose(output,axes=(1,0,2))#(b_size,num_of_k*channels,o*o)
-        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d*self.output_size_1d),order='C')
-        output = np.reshape(output, newshape=(self.batch_size,self.num_of_kernels,self.channels,self.output_size_1d,self.output_size_1d),order='C')#(batch_size,num_of_kernels,channels,o,o)
-        output = np.sum(output,axis=2)#(batch_size,num_of_kernels,o,o)
-
-        output = np.transpose(output,(0,2,3,1))#(batch_size,o,o,num_of_kernels)
+        output = sparse_mat @ inputs #(n_of_k*o^2,B)
+        output = np.reshape(output,newshape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d,self.batch_size))
+        output = np.transpose(output,(3,1,2,0))#(batch_size,o,o,num_of_kernels)
 
         self.output = output
         reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')

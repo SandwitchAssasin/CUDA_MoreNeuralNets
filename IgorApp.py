@@ -9,7 +9,7 @@ import random
 print(np.cuda.runtime.getDeviceCount())
 d = np.cuda.runtime.getDeviceProperties(0)
 print(d['name'])
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 4
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -336,28 +336,16 @@ if PROJECT_NUMBER == 3:
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 4:
-    #Template kernel
-
-
-
-    kernel_size = 3
-    input_size = 5
-    output_size_1d = 2
-    strides = 2
-
-    #Making template mod kernel
-    stempl_back_kernel = np.full((output_size_1d,output_size_1d),-1,dtype=np.int32) 
-    for c in range(output_size_1d):
-        for w in range(output_size_1d):
-            stempl_back_kernel[c,w] = c * output_size_1d + w
-    templ_modified_back_kernel = np.full((kernel_size*kernel_size,input_size*input_size),-1,dtype=np.int32) 
-    for i in range(kernel_size):
-        for j in range(kernel_size):
-            templ_back_kernel = np.full((input_size,input_size),-1,dtype=np.int32)
-            templ_back_kernel[i:output_size_1d*strides + i:strides,j:output_size_1d*strides + j:strides] = stempl_back_kernel
-            templ_back_kernel = templ_back_kernel.flatten()
-            templ_modified_back_kernel[i*kernel_size+j,:] = templ_back_kernel
-    np.set_printoptions(threshold = np.inf)
-    print(templ_modified_back_kernel)
-            
-    
+    inp = np.array([[[1,0,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,0,2,1,0],[0,0,0,1,1]],[[1,100,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,200,2,1,0],[0,0,0,1,1]]])
+    inp = np.expand_dims(inp,axis=0)
+    inp = np.transpose(inp,axes=(0,2,3,1))
+    l = NeurNFN.Conv2D(1,2,0,1,'linear')
+    l.Compile((5,5,2))
+    l.kernels = np.array([[[[1,1],[0,0]],[[0,0],[1,5]]]])
+    l.biases = np.zeros(1,dtype=np.float32)
+    print(inp.shape)
+    for i in range(2):
+        print(inp[0,:,:,i])
+    for i in range(2):
+        print(l.kernels[0,:,:,i])
+    print(l.Forward(inp)[0,:,:,0])
