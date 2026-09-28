@@ -98,10 +98,9 @@ class Dense:
 
             #Updating weights and biases 
 
-            if GLOBAL_OPTIMIZER == 'SGD':
-                if self.activation != 'softmax':
-                    self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
-                    self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
+            if GLOBAL_OPTIMIZER == 'b':
+                self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
+                self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
             elif GLOBAL_OPTIMIZER == 'a':
                 #ADAM
                 B1 = 0.1
@@ -202,6 +201,31 @@ class Conv2D:
         self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
         self.biases = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels),dtype=np.float32) * std
 
+        #Sparse_mat (C) for Forward and Backward operations
+        mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+
+        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+        mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
+
+        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
+        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
+        self.sparse_mat.eliminate_zeros()
+
+        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
+        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
+        self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
+
+        #Sparse mat for Learn operation
+        templ_mod_back_kernel = (self.templ_modified_back_kernel.copy(order='C') + 1).astype(np.float32) #(k^2,x^2)
+        self.sparse_back_mat = cps.csr_matrix((templ_mod_back_kernel),dtype=np.float32) #(k^2,x^2)
+        self.sparse_back_mat.eliminate_zeros()
+
+        self.sparse_back_mat = cps.vstack([self.sparse_back_mat]*self.num_of_kernels,format='csr')#(n_of_k*k^2,x^2)
+        self.sparse_back_mat = cps.hstack([self.sparse_back_mat]*self.batch_size,format='csr')#(n_of_k*k^2,B*x^2)
+        
+        self.rem_batch_size = 0
+
         if GLOBAL_OPTIMIZER == 'ADAM':
             self.t = 0
             self.m_t_kernels = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
@@ -212,27 +236,24 @@ class Conv2D:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
+        if self.rem_batch_size != self.batch_size:
+            #Dynamic change of mod_back_kernel because of changing batch_size (end of database)
+            templ_mod_back_kernel = (self.templ_modified_back_kernel.copy(order='C') + 1).astype(np.float32) #(k^2,x^2)
+            self.sparse_back_mat = cps.csr_matrix((templ_mod_back_kernel),dtype=np.float32) #(k^2,x^2)
+            self.sparse_back_mat.eliminate_zeros()
+
+            self.sparse_back_mat = cps.vstack([self.sparse_back_mat]*self.num_of_kernels,format='csr')#(n_of_k*k^2,x^2)
+            self.sparse_back_mat = cps.hstack([self.sparse_back_mat]*self.batch_size,format='csr')#(n_of_k*k^2,B*x^2)
+        self.rem_batch_size = self.batch_size
+
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
-        self.remInputs_C = inputs.copy(order='C')
+        self.remInputs_C = inputs.copy(order='C') #(B,i,i,c)
  
 
 
         #inputs = (batch_size,x,x,channels)
         #outputs = (batch_size,o,o,num_of_k)
         #Making sparse templ_mod_kernel
-        mod_kernels = np.transpose(self.kernels.copy(order='C'),axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
-        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
-
-        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
-        mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
-
-        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
-        sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
-        sparse_mat.eliminate_zeros()
-
-        sparse_mat = cps.vstack([sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
-        sparse_mat = cps.hstack([sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
-        sparse_mat.data[:] = mod_kernels.copy(order='C')#(n_of_k*o^2,c*x^2)
 
 
         #Making inputs
@@ -245,7 +266,7 @@ class Conv2D:
         
 
         #Finishing outputs
-        output = sparse_mat @ inputs #(n_of_k*o^2,B)
+        output = self.sparse_mat @ inputs #(n_of_k*o^2,B)
         output = np.reshape(output,newshape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d,self.batch_size))
         output = np.transpose(output,(3,1,2,0))#(batch_size,o,o,num_of_kernels)
 
@@ -286,15 +307,16 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
         #Delta po przejsciu przez backwars ulega zniszczeniu
-        
+        sparse_mat_transp = self.sparse_mat.T #(c*i^2,n_of_k*o^2)
 
-        curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(0,2,1))
-        curr_nc_next_delta_flattened = np.reshape(curr_nc_next_delta_flattened,newshape=(self.num_of_kernels,self.channels,self.input_size,self.input_size,self.batch_size),order='C') #(batch_size,x,x,num_of_kernels,channels)
-        curr_nc_next_delta_flattened = np.transpose(curr_nc_next_delta_flattened,axes=(4,0,2,3,1)) #(batch_size,num_of_kernels,x,x,channels)
+        learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
+        learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size))
         
-        next_delta = np.sum(curr_nc_next_delta_flattened,axis=1)
+        next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
+        next_delta = next_delta.T #(B,c*i^2)
+        next_delta = np.reshape(next_delta,newshape=(self.batch_size,self.input_size,self.input_size,self.channels))
         next_delta = next_delta[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]
         #print(next_delta)
         #print('-------------------')
@@ -316,23 +338,45 @@ class Conv2D:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            self.learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+            learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+            rem_learn_delta = learn_delta.copy()
           
-            #kernel_delta = (self.batch_size,self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
-            kernel_delta = np.sum(kernel_delta,axis=0) #(self.num_of_kernels,self.kernel_size*self.kernel_size, self.channels)
-            kernel_delta = np.transpose(kernel_delta,axes=(0,2,1))#(self.num_of_kernels,self.channels,self.kernel_size*self.kernel_size)
+            mod_delta = np.transpose(learn_delta,axes=(3,0,1,2)) #(n_of_k,B,o,o)
+            mod_delta = np.reshape(mod_delta,newshape=(self.num_of_kernels,self.batch_size*self.output_size_1d*self.output_size_1d),order='C')#(n_of_k,B*o*o)
 
-            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),order='C')#(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+            mod_delta = np.repeat(mod_delta,self.kernel_size*self.kernel_size,axis=0)#(n_of_k*k^2,B*o*o)
+            mod_delta = mod_delta.flatten(order='C') #(n_of_k*k^2*B*o*o)
+            #print(mod_delta.size,self.batch_size)
+            '''
+            mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+            mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+
+            mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+            mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
+            '''
+            self.sparse_back_mat.data[:] = mod_delta#(n_of_k*k^2*B*o*o)
+
+            #inputs.shape = (B,i,i,c)
+            #sparse_back_mat.shape = (n_of_k*k^2,B*x^2)
+            mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels)) #(B*x^2,c)
+
+            kernel_delta = self.sparse_back_mat @ mod_remInputs #(n_of_k*k^2,c)
+            kernel_delta = kernel_delta / self.batch_size
+            
+            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels))
+            kernel_delta = np.transpose(kernel_delta,axes=(0,3,1,2))
             #Updating weights and biases
-            summed_delta_for_biases = np.sum(self.learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = np.mean(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
 
             #print('-------------------')
             #print(kernel_delta)
             if GLOBAL_OPTIMIZER == 'SGD':
                 self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
                 self.biases = self.biases - learning_rate*summed_delta_for_biases
+                #PAMIENTAC ABY DAC SPARSE_MAT.DATA = self.MODKERNELS, po uprzednim obliczeniu modkernels z kernels
             elif GLOBAL_OPTIMIZER == 'ADAM':
                 #ADAM
+                #PAMIENTAC ABY DAC SPARSE_MAT.DATA = self.MODKERNELS, po uprzednim obliczeniu modkernels z kernels
                 B1 = 0.1
                 B2 = 0.001
                 eps = 1e-7
@@ -352,7 +396,13 @@ class Conv2D:
 
                 self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
                 self.biases = self.biases - adam_g_biases.astype(np.float32)
+            mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+            mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
+            mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+            mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
+
+            self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
 '''
 class LayerNormalization:
     def __init__(self):

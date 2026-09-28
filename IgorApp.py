@@ -9,7 +9,7 @@ import random
 print(np.cuda.runtime.getDeviceCount())
 d = np.cuda.runtime.getDeviceProperties(0)
 print(d['name'])
-PROJECT_NUMBER = 4
+PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -281,16 +281,17 @@ if PROJECT_NUMBER == 3:
     
 
     #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
-    
+    '''
     lay = [
     
     NeurNFN.Conv2D(100,3,'a',2,'relu',0.2),
+    NeurNFN.Conv2D(50,3,'a',2,'relu',0.2),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     #NeurNFN.BatchNormalization(),
     NeurNFN.Dense(10,'softmax')
     ]
-    
+    '''
     '''
     lay = [  
     NeurNFN.Flatten(),
@@ -319,7 +320,7 @@ if PROJECT_NUMBER == 3:
     '''
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 4000, learning_rate = 0.001, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train,epochs = 4000, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
@@ -343,9 +344,13 @@ if PROJECT_NUMBER == 4:
     l.Compile((5,5,2))
     l.kernels = np.array([[[[1,1],[0,0]],[[0,0],[1,5]]]])
     l.biases = np.zeros(1,dtype=np.float32)
-    print(inp.shape)
-    for i in range(2):
-        print(inp[0,:,:,i])
+    l.Forward(inp)[0,:,:,0]
+    out = np.array([[1,1,1,2],[3,0,0,0],[0,1,1,2],[-1,0,0,-2]])
+    out = np.expand_dims(out,axis=0)
+    out = np.expand_dims(out,axis=3)
+    l.delta = out
+    print(out[0,:,:,0])
     for i in range(2):
         print(l.kernels[0,:,:,i])
-    print(l.Forward(inp)[0,:,:,0])
+    for i in range(2):
+        print(l.Backward()[0,:,:,i])
