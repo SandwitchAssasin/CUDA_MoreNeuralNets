@@ -99,8 +99,9 @@ class Dense:
             #Updating weights and biases 
 
             if GLOBAL_OPTIMIZER == 'SGD':
-                self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
-                self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
+                pass
+                #self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
+                #self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
             elif GLOBAL_OPTIMIZER == 'ADAM':
                 #ADAM
                 B1 = 0.1
@@ -306,8 +307,8 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
-        #Delta po przejsciu przez backwars ulega zniszczeniu
+        learn_delta = derv.astype(np.float32).copy() * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+        #Delta po przejsciu przez backward ulega zniszczeniu
         sparse_mat_transp = self.sparse_mat.T #(c*i^2,n_of_k*o^2)
 
         learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
@@ -316,10 +317,9 @@ class Conv2D:
         next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
         next_delta = next_delta.T #(B,c*i^2)
         next_delta = np.reshape(next_delta,newshape=(self.batch_size,self.input_size,self.input_size,self.channels))
+
+
         next_delta = next_delta[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]
-        #print(next_delta)
-        #print('-------------------')
-        #print(self.templ_modified_kernel)
 
         return next_delta
     def Learn(self, learning_rate):
@@ -365,7 +365,8 @@ class Conv2D:
             kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels))
             kernel_delta = np.transpose(kernel_delta,axes=(0,3,1,2))
             #Updating weights and biases
-            summed_delta_for_biases = np.mean(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = np.sum(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = summed_delta_for_biases / self.batch_size
 
             #print('-------------------')
             #print(kernel_delta)
@@ -395,7 +396,7 @@ class Conv2D:
 
                 self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
                 self.biases = self.biases - adam_g_biases.astype(np.float32)
-            mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+            mod_kernels = np.transpose(self.kernels.copy(),axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
             mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
             mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)

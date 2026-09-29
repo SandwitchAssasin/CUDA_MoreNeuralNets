@@ -281,17 +281,18 @@ if PROJECT_NUMBER == 3:
     
 
     #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
-    '''
+    
+    #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
     lay = [
     
-    NeurNFN.Conv2D(100,3,'a',2,'relu',0.2),
-    NeurNFN.Conv2D(50,3,'a',2,'relu',0.2),
+    NeurNFN.Conv2D(30,3,'a',2,'relu',0.2),
+    NeurNFN.Conv2D(30,3,'a',1,'relu',0.2),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
     #NeurNFN.BatchNormalization(),
     NeurNFN.Dense(10,'softmax')
     ]
-    '''
+    
     '''
     lay = [  
     NeurNFN.Flatten(),
@@ -299,7 +300,7 @@ if PROJECT_NUMBER == 3:
     NeurNFN.Dense(10,'softmax')
     ]
     '''
-    
+    '''
     lay = [
     NeurNFN.Conv2D(20,3,0,2,'relu'),
     NeurNFN.Conv2D(40,3,0,2,'relu'),
@@ -311,10 +312,10 @@ if PROJECT_NUMBER == 3:
     NeurNFN.LeakyReLU_L(0.3),
     NeurNFN.Dense(10,'softmax'),
     ]
-    
+    '''
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 15, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train,epochs = 5000, learning_rate = 0.005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
