@@ -309,14 +309,14 @@ class Conv2D:
                 derv = np.ones(shape=self.S.shape)
         learn_delta = derv.astype(np.float32).copy() * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
         #Delta po przejsciu przez backward ulega zniszczeniu
-        sparse_mat_transp = self.sparse_mat.T #(c*i^2,n_of_k*o^2)
+        sparse_mat_transp = self.sparse_mat.T.tocsr() #(c*i^2,n_of_k*o^2)
 
         learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
         learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size))
         
         next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
-        next_delta = next_delta.T #(B,c*i^2)
-        next_delta = np.reshape(next_delta,newshape=(self.batch_size,self.input_size,self.input_size,self.channels))
+        next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size))
+        next_delta = np.transpose(next_delta,axes=(3,1,2,0))#(B,i,i,c)
 
 
         next_delta = next_delta[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]

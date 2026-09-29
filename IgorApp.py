@@ -315,7 +315,7 @@ if PROJECT_NUMBER == 3:
     '''
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 5000, learning_rate = 0.005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train[:1000],epochs = 5000, learning_rate = 0.005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
