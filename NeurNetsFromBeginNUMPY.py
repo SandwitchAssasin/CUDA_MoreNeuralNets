@@ -94,7 +94,7 @@ class Dense:
             #We sum both the delta for biases and the delta for weights in the whole batch
             summed_delta = self.learn_delta.sum(axis=0, keepdims=True)
             deltaWeight = self.remInputs.T@self.learn_delta
-
+            deltaWeight = deltaWeight / self.batch_size
 
             #Updating weights and biases 
 
@@ -121,8 +121,8 @@ class Dense:
                 adam_g_weights = learn_and_Beta_term * self.m_t_weights/np.sqrt(self.v_t_weights + eps)
                 adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
 
-                self.weights = self.weights - adam_g_weights.astype(np.float32)
-                self.biases = self.biases - adam_g_biases.astype(np.float32)
+                #self.weights = self.weights - adam_g_weights.astype(np.float32)
+                #self.biases = self.biases - adam_g_biases.astype(np.float32)
 
 class Conv2D:
     #PRZY DUZYCH OBRAZACH BEDZIE TRZEBA ZMIENIC INT32 NA INT64 (LONG INT)
@@ -528,7 +528,7 @@ class BatchNormalization:
             summed_delta = np.mean(self.delta,axis=0)
             if self.isConv:
                 summed_delta_gammas = np.mean(self.delta * self.normalized_x,axis=(0,1,2))
-                summed_delta = np.mean(self.delta,axis=(0,1,2))
+                summed_delta = np.sum(self.delta,axis=(0,1,2))/self.batch_size
             if GLOBAL_OPTIMIZER == 'SGD':
                 self.gammas = self.gammas - learning_rate*summed_delta_gammas
                 self.biases = self.biases - learning_rate*summed_delta
