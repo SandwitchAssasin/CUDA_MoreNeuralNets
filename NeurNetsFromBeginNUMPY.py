@@ -121,8 +121,8 @@ class Dense:
                     adam_g_weights = learn_and_Beta_term * self.m_t_weights/np.sqrt(self.v_t_weights + eps)
                     adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
 
-                    #self.weights = self.weights - adam_g_weights.astype(np.float32)
-                    #self.biases = self.biases - adam_g_biases.astype(np.float32)
+                    self.weights = self.weights - adam_g_weights.astype(np.float32)
+                    self.biases = self.biases - adam_g_biases.astype(np.float32)
 
 class Conv2D:
     #PRZY DUZYCH OBRAZACH BEDZIE TRZEBA ZMIENIC INT32 NA INT64 (LONG INT)
@@ -131,7 +131,7 @@ class Conv2D:
     def __init__(self, num_of_kernels, kernel_size, padding, strides, activation = 'linear', optional_alpha = 0, is_frozen = False):
         self.kernel_size = kernel_size
         self.num_of_kernels = num_of_kernels
-        self.padding = padding
+        self.padding = padding #'same' lub inny
         self.padNum = 0
         self.strides = strides
         self.activation = activation
@@ -149,6 +149,8 @@ class Conv2D:
             if self.kernel_size % 2 == 0:
                 raise Exception("For 'same' padding the kernel_size must be odd! (2n +1)")
             self.padNum = math.floor(self.kernel_size / 2)
+        else:
+            self.padNum = 0
         self.input_size = input_shape[0] + 2*self.padNum
         self.channels = input_shape[2]
         self.output_size_1d = math.floor((self.input_size - self.kernel_size)/self.strides) + 1
@@ -590,7 +592,7 @@ class ReLU_L:
         next_delta = self.delta * ReLUDer(self.remInputs)
         return next_delta.astype(np.float32)
 class LeakyReLU_L:
-    def __init__(self, alpha):
+    def __init__(self, alpha = 0.3):
         self.isTrainable = False
         self.alpha = alpha
     def Compile(self, input_size):

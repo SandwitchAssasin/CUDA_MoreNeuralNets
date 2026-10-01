@@ -286,41 +286,30 @@ if PROJECT_NUMBER == 3:
     
     lay = [
     
-    NeurNFN.Conv2D(100,3,'a',2,'linear',0.2),
+    NeurNFN.Conv2D(32,3,'same',1,'linear',0.2),
     NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(100,3,'a',2,'linear',0.2),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(32,3,'same',2,'linear',0.2),
     NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',1,'linear',0.2),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',2,'linear',0.2),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
     #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    #NeurNFN.BatchNormalization(),
+    NeurNFN.Dense(128),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
     NeurNFN.Dense(10,'softmax')
     ]
     
-    '''
-    lay = [  
-    NeurNFN.Flatten(),
-    NeurNFN.Dense(30,'sigmoid'),
-    NeurNFN.Dense(10,'softmax')
-    ]
-    '''
-    '''
-    lay = [
-    NeurNFN.Conv2D(20,3,0,2,'relu'),
-    NeurNFN.Conv2D(40,3,0,2,'relu'),
-    NeurNFN.Conv2D(80,3,0,2,'relu'),
-
-    NeurNFN.Flatten(),
-    NeurNFN.Dense(128,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
-    NeurNFN.Dense(10,'softmax'),
-    ]
-    '''
+    
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 5000, learning_rate = 0.002, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train,epochs = 10, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
