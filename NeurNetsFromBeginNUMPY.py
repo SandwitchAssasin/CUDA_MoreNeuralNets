@@ -318,7 +318,7 @@ class Conv2D:
         learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size))
         
         next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
-        next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size))
+        next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
         next_delta = np.transpose(next_delta,axes=(3,1,2,0))#(B,i,i,c)
 
 

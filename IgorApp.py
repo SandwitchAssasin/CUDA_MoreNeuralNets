@@ -286,23 +286,10 @@ if PROJECT_NUMBER == 3:
     
     lay = [
     
-    NeurNFN.Conv2D(32,3,'same',1,'linear',0.2),
+    NeurNFN.Conv2D(100,3,'valid',2,'linear'),
+    NeurNFN.ReLU_L(),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(32,3,'same',2,'linear',0.2),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(64,3,'same',1,'linear',0.2),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(64,3,'same',2,'linear',0.2),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    #Problem ciaglego outputu przed Flatten
     NeurNFN.Flatten(),
-    NeurNFN.Dense(128),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
     NeurNFN.Dense(10,'softmax')
     ]
     
