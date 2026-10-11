@@ -310,12 +310,12 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        learn_delta = derv.astype(np.float32).copy() * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
         #Delta po przejsciu przez backward ulega zniszczeniu
         sparse_mat_transp = self.sparse_mat.T.tocsr() #(c*i^2,n_of_k*o^2)
 
         learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
-        learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size))
+        learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
         
         next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
         next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
@@ -340,7 +340,7 @@ class Conv2D:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32).copy(order='C') #(batch_size,output_s,output_s,num_of_kernels)
+            learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
             rem_learn_delta = learn_delta.copy()
           
             mod_delta = np.transpose(learn_delta,axes=(3,0,1,2)) #(n_of_k,B,o,o)
@@ -407,6 +407,26 @@ class Conv2D:
                 mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
                 self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
+class Dropout:
+    def __init__(self):
+        self.isTrainable = True
+        self.isTraining = True
+    def Compile(self, input_size):
+
+        self.size = input_size
+        self.output_size = self.size
+
+
+        self.S = None
+    def Forward(self, inputs):
+        self.remInputs = inputs
+
+        return self.outputs.astype(np.float32)
+    def SetLastDelta_Backward(self, error_delta):
+        self.delta = error_delta 
+    def Backward(self):
+
+        return self.next_delta.astype(np.float32)
 '''
 class LayerNormalization:
     def __init__(self):

@@ -285,11 +285,16 @@ if PROJECT_NUMBER == 3:
     #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
     
     lay = [
-    
-    NeurNFN.Conv2D(100,3,'valid',2,'linear'),
-    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(100,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.Conv2D(100,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
     NeurNFN.Flatten(),
+    NeurNFN.Dense(128,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(0.3),
     NeurNFN.Dense(10,'softmax')
     ]
     
