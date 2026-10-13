@@ -253,7 +253,7 @@ if PROJECT_NUMBER == 3:
     dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
     dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
     dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
-    dataTrain_in = dataTrain_in.astype('float32') / 255.0
+    dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
 
     dataTest_in = data_test
     dataTest_out = utils.turn_int_into_one_hot(labels_test)
@@ -261,7 +261,7 @@ if PROJECT_NUMBER == 3:
     dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,1024))
     dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,32,32))
     dataTest_in = np.transpose(dataTest_in,axes=(0,2,3,1))
-    dataTest_in = dataTest_in.astype('float32') / 255.0
+    dataTest_in = dataTest_in.astype(np.float32) / 255.0
 
     train = []
     test = []
@@ -285,17 +285,14 @@ if PROJECT_NUMBER == 3:
     #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
     
     lay = [
-    NeurNFN.Conv2D(100,3,'same',2,'linear'),
+    NeurNFN.Conv2D(100,3,'valid',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
-    NeurNFN.Conv2D(100,3,'same',2,'linear'),
+    NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Conv2D(100,3,'valid',2,'linear',is_frozen=True),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
+    NeurNFN.LeakyReLU_L(0.1),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(128,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(0.3),
-    NeurNFN.Dense(10,'softmax')
+    NeurNFN.Dense(10,'softmax', is_frozen = True)
     ]
     
     

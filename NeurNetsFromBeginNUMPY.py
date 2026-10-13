@@ -103,23 +103,22 @@ class Dense:
                     self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
                     self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
                 elif GLOBAL_OPTIMIZER == 'ADAM':
-                    #ADAM
-                    B1 = 0.1
-                    B2 = 0.001
-                    eps = 1e-7
+                    B1 = np.float32(0.9)
+                    B2 = np.float32(0.999) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
+                    eps_hat = np.float32(1e-8)
 
                     self.t = self.t + 1
                     g_weights = deltaWeight.astype(np.float32)
-                    self.m_t_weights = B1*g_weights + (1-B1)*self.m_t_weights
-                    self.v_t_weights = B2*(np.pow(g_weights,2)) + (1-B2)*self.v_t_weights
+                    self.m_t_weights = B1*self.m_t_weights + (1-B1)*g_weights
+                    self.v_t_weights = B2*self.v_t_weights + (1-B2)*(np.pow(g_weights,2))
 
                     g_biases = summed_delta.astype(np.float32)
-                    self.m_t_biases = B1*g_biases + (1-B1)*self.m_t_biases
-                    self.v_t_biases = B2*(np.pow(g_biases,2)) + (1-B2)*self.v_t_biases
+                    self.m_t_biases = B1*self.m_t_biases + (1-B1)*g_biases
+                    self.v_t_biases = B2*self.v_t_biases + (1-B2)*(np.pow(g_biases,2))
 
-                    learn_and_Beta_term = (learning_rate * np.sqrt(1 - (1 - B2)**self.t) * (1/(1 - (1 - B1)**self.t)))
-                    adam_g_weights = learn_and_Beta_term * self.m_t_weights/np.sqrt(self.v_t_weights + eps)
-                    adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
+                    a_t = learning_rate * np.sqrt(1 - np.pow(B2,self.t,dtype = np.float32))/(1 - np.pow(B1,self.t,dtype = np.float32))
+                    adam_g_weights = a_t * self.m_t_weights/(np.sqrt(self.v_t_weights, dtype = np.float32) + eps_hat)
+                    adam_g_biases = a_t * self.m_t_biases/(np.sqrt(self.v_t_biases,dtype = np.float32) + eps_hat)
 
                     self.weights = self.weights - adam_g_weights.astype(np.float32)
                     self.biases = self.biases - adam_g_biases.astype(np.float32)
@@ -360,13 +359,14 @@ class Conv2D:
 
             #inputs.shape = (B,i,i,c)
             #sparse_back_mat.shape = (n_of_k*k^2,B*x^2)
-            mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels)) #(B*x^2,c)
+            mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
 
             kernel_delta = self.sparse_back_mat @ mod_remInputs #(n_of_k*k^2,c)
             kernel_delta = kernel_delta / self.batch_size
             
-            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels))
+            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels), order='C')
             kernel_delta = np.transpose(kernel_delta,axes=(0,3,1,2))
+            #GRADIENTY DOBRE
             #Updating weights and biases
             summed_delta_for_biases = np.sum(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
             summed_delta_for_biases = summed_delta_for_biases / self.batch_size
@@ -381,26 +381,26 @@ class Conv2D:
                 elif GLOBAL_OPTIMIZER == 'ADAM':
                     #ADAM
                     #PAMIENTAC ABY DAC SPARSE_MAT.DATA = self.MODKERNELS, po uprzednim obliczeniu modkernels z kernels
-                    B1 = 0.1
-                    B2 = 0.001
-                    eps = 1e-7
+                    B1 = np.float32(0.9)
+                    B2 = np.float32(0.999) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
+                    eps_hat = np.float32(1e-8)
 
                     self.t = self.t + 1
                     g_kernels = kernel_delta.astype(np.float32)
-                    self.m_t_kernels = B1*g_kernels + (1-B1)*self.m_t_kernels
-                    self.v_t_kernels = B2*(np.pow(g_kernels,2)) + (1-B2)*self.v_t_kernels
+                    self.m_t_kernels = B1*self.m_t_kernels + (1-B1)*g_kernels
+                    self.v_t_kernels = B2*self.v_t_kernels + (1-B2)*(np.pow(g_kernels,2))
 
                     g_biases = summed_delta_for_biases.astype(np.float32)
-                    self.m_t_biases = B1*g_biases + (1-B1)*self.m_t_biases
-                    self.v_t_biases = B2*(np.pow(g_biases,2)) + (1-B2)*self.v_t_biases
+                    self.m_t_biases = B1*self.m_t_biases + (1-B1)*g_biases
+                    self.v_t_biases = B2*self.v_t_biases + (1-B2)*(np.pow(g_biases,2))
 
-                    learn_and_Beta_term = (learning_rate * np.sqrt(1 - (1 - B2)**self.t) * (1/(1 - (1 - B1)**self.t)))
-                    adam_g_kernels = learn_and_Beta_term * self.m_t_kernels/np.sqrt(self.v_t_kernels + eps)
-                    adam_g_biases = learn_and_Beta_term * self.m_t_biases/np.sqrt(self.v_t_biases + eps)
+                    a_t = learning_rate * np.sqrt(1 - np.pow(B2,self.t,dtype = np.float32))/(1 - np.pow(B1,self.t,dtype = np.float32))
+                    adam_g_kernels = a_t * self.m_t_kernels/(np.sqrt(self.v_t_kernels, dtype = np.float32) + eps_hat)
+                    adam_g_biases = a_t * self.m_t_biases/(np.sqrt(self.v_t_biases,dtype = np.float32) + eps_hat)
 
                     self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
                     self.biases = self.biases - adam_g_biases.astype(np.float32)
-                mod_kernels = np.transpose(self.kernels.copy(),axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
+                mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
                 mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
                 mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
@@ -743,7 +743,7 @@ class Model:
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
-        
+        self.err = er_delta
         #Calculating deltas of layers----------------
         
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
@@ -751,30 +751,6 @@ class Model:
             self.layers[i-1].delta = self.layers[i].Backward()
         if show_acc:
             self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
-    '''
-    def ConvBackward(self, input_batch, output_batch):
-        if(not self.isCompiled):
-            raise Exception('Compile the model before using it!')
-
-        self.error = 0
-        predictions_batch = self.Forward(input_batch)
-        batch_real_values_matrix = output_batch
-
-        er = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
-        self.error = er
-
-        #Error---------------------------------------
-        
-        #SquaredError
-        
-        er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
-        
-        er_delta = er_delta
-
-        self.layers[self.size-1].SetLastDelta_Backward(er_delta)
-        for i in range(self.size-1, 0,-1):
-            self.layers[i-1].delta = self.layers[i].Backward()
-    '''
     def Learn(self, learning_rate):
         '''Using deltas to learn the net'''
         if(not self.isCompiled):
