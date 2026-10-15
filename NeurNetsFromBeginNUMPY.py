@@ -210,12 +210,12 @@ class Conv2D:
         mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
         mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
-        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
-        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
+        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).flatten(order='C').astype(np.float32) #(o^2*x^2)
+        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2*x^2)
         self.sparse_mat.eliminate_zeros()
 
-        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
-        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
+        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k,o^2*x^2)
+        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k,o^2*c*x^2)
         self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
 
         #Sparse_mat (S_(C.T)) for Backward operation
@@ -232,8 +232,8 @@ class Conv2D:
         #Transposed blocks, big matrix transposed by blocks
         C = self.sparse_mat.tocoo()
         r, c, d = C.row, C.col, C.data
-        c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
-        r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size 
+        c_b = r * self.output_size_1d*self.output_size_1d
+        r_b = (c//(self.input_size*self.input_size*self.output_size_1d*self.output_size_1d)) * self.input_size*self.input_size*self.output_size_1d*self.output_size_1d
         new_r = (c % (self.input_size*self.input_size)) + r_b
         new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
         self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
