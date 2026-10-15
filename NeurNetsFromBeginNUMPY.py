@@ -203,7 +203,7 @@ class Conv2D:
         self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
         self.biases = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels),dtype=np.float32) * std
 
-        #Sparse_mat (C) for Forward and Backward operations
+        #Sparse_mat (S_C) for Forward operation
         mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
         mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
@@ -217,6 +217,26 @@ class Conv2D:
         self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
         self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
         self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
+
+        #Sparse_mat (S_(C.T)) for Backward operation
+        '''
+        C = self.sparse_mat.tocoo()
+        r, c, d = C.row, C.col, C.data
+        
+        r_b = (r//(self.output_size_1d*self.output_size_1d)) * self.input_size*self.input_size
+        c_b = (c//(self.input_size*self.input_size)) * self.output_size_1d*self.output_size_1d
+        new_r = (c % (self.input_size*self.input_size)) + r_b
+        new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
+        self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.num_of_kernels,self.channels*self.output_size_1d*self.output_size_1d)).tocsr()
+        '''
+        #Transposed blocks, big matrix transposed by blocks
+        C = self.sparse_mat.tocoo()
+        r, c, d = C.row, C.col, C.data
+        c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
+        r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size 
+        new_r = (c % (self.input_size*self.input_size)) + r_b
+        new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
+        self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
 
         #Sparse mat for Learn operation
         templ_mod_back_kernel = (self.templ_modified_back_kernel.copy(order='C') + 1).astype(np.float32) #(k^2,x^2)
@@ -309,14 +329,24 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
+
+
         learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-        #Delta po przejsciu przez backward ulega zniszczeniu
-        sparse_mat_transp = self.sparse_mat.T.tocsr() #(c*i^2,n_of_k*o^2)
 
         learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
         learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
         
-        next_delta = sparse_mat_transp @ learn_delta #(c*i^2,B)
+        C = self.sparse_mat.tocoo()
+        r, c, d = C.row, C.col, C.data
+        c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
+        r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size 
+        new_r = (c % (self.input_size*self.input_size)) + r_b
+        new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
+        self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
+
+
+        #print(self.sparse_mat_T.shape,learn_delta.shape)
+        next_delta = self.sparse_mat_T @ learn_delta #(c*i^2,B)
         next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
         next_delta = np.transpose(next_delta,axes=(3,1,2,0))#(B,i,i,c)
 
@@ -407,6 +437,15 @@ class Conv2D:
                 mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
                 self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
+
+                C = self.sparse_mat.tocoo()
+                r, c, d = C.row, C.col, C.data
+
+                r_b = (r//(self.output_size_1d*self.output_size_1d)) * self.input_size*self.input_size
+                c_b = (c//(self.input_size*self.input_size)) * self.output_size_1d*self.output_size_1d
+                new_r = (c % (self.input_size*self.input_size)) + r_b
+                new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
+                self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.num_of_kernels,self.channels*self.output_size_1d*self.output_size_1d)).tocsr()
 class Dropout:
     def __init__(self):
         self.isTrainable = True
