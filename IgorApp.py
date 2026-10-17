@@ -1,4 +1,10 @@
-import cupy as np
+#CPU/GPU
+HOW = "CPU"
+
+if HOW == "GPU":
+    import cupy as np
+elif HOW == "CPU":
+    import numpy as np
 import math
 import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
@@ -6,9 +12,11 @@ import utils
 import numpy as NUMPY
 import random 
 
-print(np.cuda.runtime.getDeviceCount())
-d = np.cuda.runtime.getDeviceProperties(0)
-print(d['name'])
+if HOW == "GPU":
+    print(np.cuda.runtime.getDeviceCount())
+    d = np.cuda.runtime.getDeviceProperties(0)
+    print(d['name'])
+
 PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
@@ -18,32 +26,41 @@ if PROJECT_NUMBER == 0:
     for dt in databs:
         dt[1] = [dt[1]]
 
-    l1_2 = NeurNFN.Dense(10,'linear')
-    ld1 = NeurNFN.Sigmoid_L()
-    l2_2 = NeurNFN.Dense(15,'linear')
-    ld2 = NeurNFN.Sigmoid_L()
-    l3_2 = NeurNFN.Dense(15,'linear')
-    ld3 = NeurNFN.Sigmoid_L()
-    l4_2 = NeurNFN.Dense(1,'linear')
-    ld4 = NeurNFN.Sigmoid_L()
-    lay = [l1_2,ld1,l2_2,ld2,l3_2,ld3, l4_2,ld4]
+    lay = [
+    NeurNFN.Dense(100,'relu'),
+    #NeurNFN.BatchNormalization(),
+    #NeurNFN.LeakyReLU_L(0.1),
+    NeurNFN.Dense(30,'relu'),
+    NeurNFN.Dense(30,'relu'),
+    NeurNFN.Dense(1,'sigmoid'),
+    ]
 
     m = NeurNFN.Model(2, lay)
-    m.Train(databs,epochs = 6000, learning_rate = 0.06, batch_size=8)
+    m.Train(databs,epochs = 240, learning_rate = 0.005, batch_size=8)
     plt.subplot(1,2,1)
+    plt.xlim(0,4.5)
+    plt.ylim(0,4.5)
     for data in databs:
         colr = 'blue'
         if(data[1][0] == 1):
             colr = 'red'
         plt.plot(data[0][0],data[0][1],marker='o',color=colr)
     plt.subplot(1,2,2)
+    plt.xlim(0,4.5)
+    plt.ylim(0,4.5)
     X = np.linspace(-1,5,1000)
     Y = np.random.uniform(0,4.5,1000)
     print('K',type(Y))
     c = []
-    for cint in range(0,1000):
-        c.append(m.Forward((X[cint],Y[cint])).get())
-    plt.scatter(X.get(),Y.get(),c=c,cmap='coolwarm')
+    match HOW:
+        case "GPU":
+            for cint in range(0,1000):
+                c.append(m.Forward((X[cint],Y[cint])).get())
+            plt.scatter(X.get(),Y.get(),c=c,cmap='coolwarm')
+        case "CPU":
+            for cint in range(0,1000):
+                c.append(m.Forward((X[cint],Y[cint])))
+            plt.scatter(X,Y,c=c,cmap='coolwarm')
     plt.show()
 
 if PROJECT_NUMBER == 1:
@@ -250,16 +267,26 @@ if PROJECT_NUMBER == 3:
     dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
     dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot)).astype('float32')
 
-    dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
-    dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+    match HOW:
+        case 'GPU':
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+        case 'CPU':
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,32,32))
     dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
     dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
 
     dataTest_in = data_test
     dataTest_out = utils.turn_int_into_one_hot(labels_test)
 
-    dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,1024))
-    dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,32,32))
+    match HOW:
+        case 'GPU':
+            dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,1024))
+            dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,32,32))
+        case 'CPU':
+            dataTest_in = np.reshape(dataTest_in,shape=(10000,3,1024))
+            dataTest_in = np.reshape(dataTest_in,shape=(10000,3,32,32))
     dataTest_in = np.transpose(dataTest_in,axes=(0,2,3,1))
     dataTest_in = dataTest_in.astype(np.float32) / 255.0
 

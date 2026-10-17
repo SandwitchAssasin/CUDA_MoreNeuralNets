@@ -1,6 +1,12 @@
+#CPU/GPU
+HOW = "CPU"
+
+if HOW == "GPU":
+    import cupy as np
+elif HOW == "CPU":
+    import numpy as np
 import struct
 import pickle
-import cupy as np
 def turn_int_into_one_hot(X):
     #accepts only vectors as input
     m = np.max(X).item() + 1

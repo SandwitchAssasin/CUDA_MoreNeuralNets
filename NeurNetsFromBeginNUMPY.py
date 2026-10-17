@@ -1,5 +1,12 @@
-import cupy as np
-import cupyx.scipy.sparse as cps
+#CPU/GPU
+HOW = "CPU"
+
+if HOW == "GPU":
+    import cupy as np
+    import cupyx.scipy.sparse as cps
+elif HOW == "CPU":
+    import numpy as np
+    import scipy.sparse as cps
 import math
 import matplotlib.pyplot as plt
 
@@ -22,7 +29,11 @@ class Dense:
             raise Exception('Wrong input size')
         self.input_size = input_size
         limit = np.sqrt(6/(self.input_size + self.output_size),dtype=np.float32)
-        self.weights = np.random.uniform(-limit,limit,size=(self.input_size,self.output_size),dtype=np.float32)
+        match HOW:
+            case "GPU":
+                self.weights = np.random.uniform(-limit,limit,size=(self.input_size,self.output_size),dtype=np.float32)
+            case "CPU":
+                self.weights = np.random.uniform(-limit,limit,size=(self.input_size,self.output_size)).astype(np.float32)
         self.biases = np.zeros(shape=self.output_size,dtype=np.float32)
         #print(self.weights)
         #For ReLU use below
@@ -139,7 +150,30 @@ class Conv2D:
         self.isTraining = True
         self.batch_size = 0
         self.is_frozen = is_frozen
-        
+    def CPU_Special_Block_Matmul(self, Sparse, Dense, B_shape_0, B_shape_1, B_shape_2):
+        #Funkcja mnozaca blokowo dwie macierze - Sparse i Dense, gdzie sparse jest z lewej strony
+        #Kazdy blok jest matmulowany z blokiem z macierzy Dense
+        #B_shapes to wymiary bloka - odpowiednio: wysokosc w sparse, szerokosc w sparse/ wysokosc w Dense, szerokosc w Dense
+        S_sh = Sparse.shape
+        D_sh = Dense.shape
+        S_b_sh = [S_sh[0] // B_shape_0, S_sh[1] // B_shape_1]
+        D_b_sh = [D_sh[0] // B_shape_1, D_sh[1] // B_shape_2]
+        if S_b_sh[1] != D_b_sh[0]:
+            raise Exception("Liczba blokow w obu macierzach sie nie zgadza!" + str(S_b_sh[1]) + "  " + str(D_b_sh[0]))
+        result = np.zeros((S_sh[0],D_sh[1]),dtype=np.float32)
+        for sp_y_p in range(0,S_b_sh[0]):
+            for d_x_p in range(0,D_b_sh[1]):
+                for i_p in range(0,S_b_sh[1]):
+                    sp_move_p = [sp_y_p * B_shape_0, i_p * B_shape_1]
+                    sp_part = Sparse[sp_move_p[0] : sp_move_p[0] + B_shape_0, sp_move_p[1] : sp_move_p[1] + B_shape_1]
+                    d_move_p = [i_p * B_shape_1, d_x_p * B_shape_2]
+                    d_part = Dense[d_move_p[0] : d_move_p[0] + B_shape_1, d_move_p[1] : d_move_p[1] + B_shape_2]
+                    result_move_p = [sp_y_p * B_shape_0, d_x_p * B_shape_2]
+
+                    #print(sp_part.shape,d_part.shape)
+                    result[result_move_p[0] : result_move_p[0] + B_shape_0, result_move_p[1] : result_move_p[1] + B_shape_2] = sp_part @ d_part
+        return result
+
     def Compile(self, input_shape):
         #Conv2D layer only accepts 3 ranked tensors (input_size does not count batch_size)
         if isinstance(input_shape,int):
@@ -200,22 +234,32 @@ class Conv2D:
         if self.activation == 'sigmoid' or self.activation == 'linear':
             #Xavier initialization
             std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-        self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
-        self.biases = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels),dtype=np.float32) * std
+
+        match HOW:
+            case 'GPU':
+                self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
+                self.biases = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels),dtype=np.float32) * std
+            case 'CPU':
+                self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)).astype(np.float32) * std
+                self.biases = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels)).astype(np.float32) * std
 
         #Sparse_mat (S_C) for Forward operation
         mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
-        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+        match HOW:
+            case 'GPU':
+                mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+            case 'CPU':
+                mod_kernels = np.reshape(mod_kernels,shape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
-        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=1)#(n_of_k,c*k*k*o^2)
         mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
-        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).flatten(order='C').astype(np.float32) #(o^2*x^2)
-        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2*x^2)
+        templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
+        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
         self.sparse_mat.eliminate_zeros()
 
-        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k,o^2*x^2)
-        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k,o^2*c*x^2)
+        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
+        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
         self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
 
         #Sparse_mat (S_(C.T)) for Backward operation
@@ -232,10 +276,12 @@ class Conv2D:
         #Transposed blocks, big matrix transposed by blocks
         C = self.sparse_mat.tocoo()
         r, c, d = C.row, C.col, C.data
-        c_b = r * self.output_size_1d*self.output_size_1d
-        r_b = (c//(self.input_size*self.input_size*self.output_size_1d*self.output_size_1d)) * self.input_size*self.input_size*self.output_size_1d*self.output_size_1d
+        print('BA',max(r))
+        c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
+        r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size
         new_r = (c % (self.input_size*self.input_size)) + r_b
         new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
+        print('HAHA',max(new_c))
         self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
 
         #Sparse mat for Learn operation
@@ -280,7 +326,11 @@ class Conv2D:
 
         #Making inputs
         inputs = np.transpose(inputs,axes=(3,1,2,0)) #(c,i,i,B)
-        inputs = np.reshape(inputs,newshape=(self.channels*self.input_size*self.input_size,self.batch_size)) #(c*i*i,B)
+        match HOW:
+            case 'GPU':
+                inputs = np.reshape(inputs,newshape=(self.channels*self.input_size*self.input_size,self.batch_size)) #(c*i*i,B)
+            case 'CPU':
+                inputs = np.reshape(inputs,shape=(self.channels*self.input_size*self.input_size,self.batch_size)) #(c*i*i,B)
         #Output
         #output = sparse_mat @ 
 
@@ -288,12 +338,21 @@ class Conv2D:
         
 
         #Finishing outputs
-        output = self.sparse_mat @ inputs #(n_of_k*o^2,B)
-        output = np.reshape(output,newshape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d,self.batch_size))
+        output = self.CPU_Special_Block_Matmul(self.sparse_mat,inputs,self.output_size_1d*self.output_size_1d,self.input_size*self.input_size,self.batch_size)
+        #output = self.sparse_mat @ inputs #(n_of_k*o^2,B)
+        match HOW:
+            case 'GPU':
+                output = np.reshape(output,newshape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d,self.batch_size))
+            case 'CPU':
+                output = np.reshape(output,shape=(self.num_of_kernels,self.output_size_1d,self.output_size_1d,self.batch_size))
         output = np.transpose(output,(3,1,2,0))#(batch_size,o,o,num_of_kernels)
 
         self.output = output
-        reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
+        match HOW:
+            case 'GPU':
+                reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
+            case 'CPU':
+                reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
         self.output += reshaped_biases
         self.S = self.output
         match self.activation:
@@ -334,7 +393,11 @@ class Conv2D:
         learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
 
         learn_delta = np.transpose(learn_delta,axes=(3,1,2,0))#(n_of_k,o,o,B)
-        learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
+        match HOW:
+            case 'GPU':
+                learn_delta = np.reshape(learn_delta,newshape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
+            case 'CPU':
+                learn_delta = np.reshape(learn_delta,shape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
         
         C = self.sparse_mat.tocoo()
         r, c, d = C.row, C.col, C.data
@@ -346,8 +409,14 @@ class Conv2D:
 
 
         #print(self.sparse_mat_T.shape,learn_delta.shape)
-        next_delta = self.sparse_mat_T @ learn_delta #(c*i^2,B)
-        next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
+        next_delta = self.CPU_Special_Block_Matmul(self.sparse_mat_T,learn_delta, self.input_size*self.input_size, self.output_size_1d*self.output_size_1d, self.batch_size)
+        #next_delta = self.sparse_mat_T @ learn_delta #(c*i^2,B)
+        print(np.max(next_delta))
+        match HOW:
+            case 'GPU':
+                next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
+            case 'CPU':
+                next_delta = np.reshape(next_delta,shape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
         next_delta = np.transpose(next_delta,axes=(3,1,2,0))#(B,i,i,c)
 
 
@@ -373,7 +442,12 @@ class Conv2D:
             rem_learn_delta = learn_delta.copy()
           
             mod_delta = np.transpose(learn_delta,axes=(3,0,1,2)) #(n_of_k,B,o,o)
-            mod_delta = np.reshape(mod_delta,newshape=(self.num_of_kernels,self.batch_size*self.output_size_1d*self.output_size_1d),order='C')#(n_of_k,B*o*o)
+            match HOW:
+                case 'GPU':
+                    mod_delta = np.reshape(mod_delta,newshape=(self.num_of_kernels,self.batch_size*self.output_size_1d*self.output_size_1d),order='C')#(n_of_k,B*o*o)
+                case 'CPU':
+                    mod_delta = np.reshape(mod_delta,shape=(self.num_of_kernels,self.batch_size*self.output_size_1d*self.output_size_1d),order='C')#(n_of_k,B*o*o)
+
 
             mod_delta = np.repeat(mod_delta,self.kernel_size*self.kernel_size,axis=0)#(n_of_k*k^2,B*o*o)
             mod_delta = mod_delta.flatten(order='C') #(n_of_k*k^2*B*o*o)
@@ -389,12 +463,20 @@ class Conv2D:
 
             #inputs.shape = (B,i,i,c)
             #sparse_back_mat.shape = (n_of_k*k^2,B*x^2)
-            mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
+            match HOW:
+                case 'GPU':
+                    mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
+                case 'CPU':
+                    mod_remInputs = np.reshape(self.remInputs_C,shape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
 
             kernel_delta = self.sparse_back_mat @ mod_remInputs #(n_of_k*k^2,c)
             kernel_delta = kernel_delta / self.batch_size
             
-            kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels), order='C')
+            match HOW:
+                case 'GPU':
+                    kernel_delta = np.reshape(kernel_delta,newshape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels), order='C')
+                case 'CPU':
+                    kernel_delta = np.reshape(kernel_delta,shape=(self.num_of_kernels,self.kernel_size,self.kernel_size,self.channels), order='C')
             kernel_delta = np.transpose(kernel_delta,axes=(0,3,1,2))
             #GRADIENTY DOBRE
             #Updating weights and biases
@@ -431,9 +513,13 @@ class Conv2D:
                     self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
                     self.biases = self.biases - adam_g_biases.astype(np.float32)
                 mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
-                mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+                match HOW:
+                    case 'GPU':
+                        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
+                    case 'CPU':
+                        mod_kernels = np.reshape(mod_kernels,shape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
-                mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=0)#(n_of_k*o^2,c*k*k)
+                mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=1)#(n_of_k,c*k*k*o^2)
                 mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
                 self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
@@ -768,11 +854,11 @@ class Model:
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
         er = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
         self.error = er
-
+        '''
         #Error---------------------------------------
         
         #SquaredError
-        '''
+        
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
         er_delta = er_delta
@@ -782,6 +868,8 @@ class Model:
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
+        
+
         self.err = er_delta
         #Calculating deltas of layers----------------
         
@@ -912,7 +1000,11 @@ def Sigmoid(X):
     #print('I: ',X)
     lX = X.flatten()
     #print('II: ',lX)
-    S = 1/(1+np.exp(-lX, dtype=np.float32))
+    match HOW:
+        case "GPU":
+            S = 1/(1+np.exp(-lX, dtype=np.float32))
+        case "CPU":
+            S = 1/(1+np.exp(-lX))
     S = S.reshape(shap)
     #print('III: ',S)
     return S
