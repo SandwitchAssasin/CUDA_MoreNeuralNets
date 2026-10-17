@@ -312,7 +312,7 @@ if PROJECT_NUMBER == 3:
     #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
     
     lay = [
-    NeurNFN.Conv2D(30,3,'valid',1,'relu'),
+    NeurNFN.Conv2D(30,3,'valid',2,'relu'),
     NeurNFN.Conv2D(30,3,'valid',2,'relu',is_frozen=True),
     NeurNFN.Flatten(),
     NeurNFN.Dense(10,'softmax', is_frozen = True)
@@ -321,7 +321,7 @@ if PROJECT_NUMBER == 3:
     
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 10000, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
+    m2.Train(train[:50],epochs = 10000, learning_rate = 0.0015, batch_size=64, show_acc = True, decay_rate = 0, show_time = False)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))

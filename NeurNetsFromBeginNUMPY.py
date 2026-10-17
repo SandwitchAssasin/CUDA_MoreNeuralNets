@@ -6,9 +6,11 @@ if HOW == "GPU":
     import cupyx.scipy.sparse as cps
 elif HOW == "CPU":
     import numpy as np
-    import scipy.sparse as cps
+    import sparse as cps
 import math
+import re
 import matplotlib.pyplot as plt
+import time
 
 #'SGD' 'ADAM'
 GLOBAL_OPTIMIZER = 'ADAM'
@@ -35,7 +37,6 @@ class Dense:
             case "CPU":
                 self.weights = np.random.uniform(-limit,limit,size=(self.input_size,self.output_size)).astype(np.float32)
         self.biases = np.zeros(shape=self.output_size,dtype=np.float32)
-        #print(self.weights)
         #For ReLU use below
         #self.biases = np.zeros((1,self.output_size),dtype=np.float32)
         if GLOBAL_OPTIMIZER == 'ADAM':
@@ -76,7 +77,6 @@ class Dense:
                 derv = np.ones(shape=self.S.shape)
             case 'sigmoid':
                 derv = SigmoidDer(self.S)
-                #print(derv, 'DAAA')
             case 'relu':
                 derv = ReLUDer(self.S)
             case 'leaky_relu':
@@ -161,6 +161,17 @@ class Conv2D:
         if S_b_sh[1] != D_b_sh[0]:
             raise Exception("Liczba blokow w obu macierzach sie nie zgadza!" + str(S_b_sh[1]) + "  " + str(D_b_sh[0]))
         result = np.zeros((S_sh[0],D_sh[1]),dtype=np.float32)
+        #EINSUM
+        mod_Sparse = Sparse.reshape((S_b_sh[0],B_shape_0,S_b_sh[1],B_shape_1))
+        mod_Sparse = mod_Sparse.transpose((0,2,1,3)) #(z,x,c,v) #(l_bloków_W, l_blocków_h, rozm_block_w, rozm_block_h)
+
+        mod_Dense = Dense.reshape(D_b_sh[0],B_shape_1,D_b_sh[1],B_shape_2)
+        mod_Dense = mod_Dense.transpose(0,2,1,3) #(x,m,v,s)
+
+        result = np.einsum('zxcv,xmvs->zmcs',mod_Sparse,mod_Dense).todense() #(S_b_sh[0], D_b_sh[1], B_shape_0, B_shape_2)
+        result = result.transpose(0,2,1,3) #(S_b_sh[0], B_shape_0, D_b_sh[1], B_shape_2)
+        result = result.reshape(S_sh[0],D_sh[1])
+        '''
         for sp_y_p in range(0,S_b_sh[0]):
             for d_x_p in range(0,D_b_sh[1]):
                 for i_p in range(0,S_b_sh[1]):
@@ -170,10 +181,16 @@ class Conv2D:
                     d_part = Dense[d_move_p[0] : d_move_p[0] + B_shape_1, d_move_p[1] : d_move_p[1] + B_shape_2]
                     result_move_p = [sp_y_p * B_shape_0, d_x_p * B_shape_2]
 
-                    #print(sp_part.shape,d_part.shape)
-                    result[result_move_p[0] : result_move_p[0] + B_shape_0, result_move_p[1] : result_move_p[1] + B_shape_2] = sp_part @ d_part
+                    result[result_move_p[0] : result_move_p[0] + B_shape_0, result_move_p[1] : result_move_p[1] + B_shape_2] += sp_part @ d_part
+        '''
         return result
-
+    def cleanCOO(self,C):
+        mask = C.data != 0
+        C_clean = cps.COO(coords = C.coords[:,mask],
+        data = C.data[mask],
+        shape = C.shape,
+        fill_value = C.fill_value)
+        return C_clean
     def Compile(self, input_shape):
         #Conv2D layer only accepts 3 ranked tensors (input_size does not count batch_size)
         if isinstance(input_shape,int):
@@ -251,15 +268,16 @@ class Conv2D:
             case 'CPU':
                 mod_kernels = np.reshape(mod_kernels,shape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
 
-        mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=1)#(n_of_k,c*k*k*o^2)
+        mod_kernels = np.tile(mod_kernels,(1,self.output_size_1d*self.output_size_1d))#(n_of_k,c*k*k*o^2)
         mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
 
         templ_mod_kernel = (self.templ_modified_kernel.copy(order='C') + 1).astype(np.float32) #(o^2,x^2)
-        self.sparse_mat = cps.csr_matrix((templ_mod_kernel),dtype=np.float32) #(o^2,x^2)
-        self.sparse_mat.eliminate_zeros()
+        self.sparse_mat = cps.COO((templ_mod_kernel)) #(o^2,x^2)
+        self.sparse_mat = self.cleanCOO(self.sparse_mat)
+        self.sparse_mat = self.sparse_mat.asformat('gcxs')
 
-        self.sparse_mat = cps.vstack([self.sparse_mat]*self.num_of_kernels,format='csr')#(n_of_k*o^2,x^2)
-        self.sparse_mat = cps.hstack([self.sparse_mat]*self.channels,format='csr')#(n_of_k*o^2,c*x^2)
+        self.sparse_mat = cps.concatenate([self.sparse_mat]*self.num_of_kernels,axis=0)#(n_of_k*o^2,x^2)
+        self.sparse_mat = cps.concatenate([self.sparse_mat]*self.channels,axis=1)#(n_of_k*o^2,c*x^2)
         self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
 
         #Sparse_mat (S_(C.T)) for Backward operation
@@ -275,22 +293,24 @@ class Conv2D:
         '''
         #Transposed blocks, big matrix transposed by blocks
         C = self.sparse_mat.tocoo()
-        r, c, d = C.row, C.col, C.data
-        print('BA',max(r))
+        r, c = C.coords
+        d = C.data
         c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
         r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size
         new_r = (c % (self.input_size*self.input_size)) + r_b
         new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
-        print('HAHA',max(new_c))
-        self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
+        self.sparse_mat_T =  cps.COO((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d))
+        self.sparse_mat_T = self.cleanCOO(self.sparse_mat_T)
+        self.sparse_mat_T = self.sparse_mat_T.asformat('gcxs')
 
         #Sparse mat for Learn operation
         templ_mod_back_kernel = (self.templ_modified_back_kernel.copy(order='C') + 1).astype(np.float32) #(k^2,x^2)
-        self.sparse_back_mat = cps.csr_matrix((templ_mod_back_kernel),dtype=np.float32) #(k^2,x^2)
-        self.sparse_back_mat.eliminate_zeros()
+        self.sparse_back_mat = cps.COO((templ_mod_back_kernel)) #(k^2,x^2)
+        self.sparse_back_mat = self.cleanCOO(self.sparse_back_mat)
+        self.sparse_back_mat = self.sparse_back_mat.asformat('gcxs')
 
-        self.sparse_back_mat = cps.vstack([self.sparse_back_mat]*self.num_of_kernels,format='csr')#(n_of_k*k^2,x^2)
-        self.sparse_back_mat = cps.hstack([self.sparse_back_mat]*self.batch_size,format='csr')#(n_of_k*k^2,B*x^2)
+        self.sparse_back_mat = cps.concatenate([self.sparse_back_mat]*self.num_of_kernels,axis=0)#(n_of_k*k^2,x^2)
+        self.sparse_back_mat = cps.concatenate([self.sparse_back_mat]*self.batch_size,axis=1)#(n_of_k*k^2,B*x^2)
         
         self.rem_batch_size = 0
 
@@ -307,11 +327,14 @@ class Conv2D:
         if self.rem_batch_size != self.batch_size:
             #Dynamic change of mod_back_kernel because of changing batch_size (end of database)
             templ_mod_back_kernel = (self.templ_modified_back_kernel.copy(order='C') + 1).astype(np.float32) #(k^2,x^2)
-            self.sparse_back_mat = cps.csr_matrix((templ_mod_back_kernel),dtype=np.float32) #(k^2,x^2)
-            self.sparse_back_mat.eliminate_zeros()
+            self.sparse_back_mat = cps.COO((templ_mod_back_kernel)) #(k^2,x^2)
+            self.sparse_back_mat = self.cleanCOO(self.sparse_back_mat)
+            mask = self.sparse_back_mat != 0
 
-            self.sparse_back_mat = cps.vstack([self.sparse_back_mat]*self.num_of_kernels,format='csr')#(n_of_k*k^2,x^2)
-            self.sparse_back_mat = cps.hstack([self.sparse_back_mat]*self.batch_size,format='csr')#(n_of_k*k^2,B*x^2)
+            self.sparse_back_mat = self.sparse_back_mat.asformat('gcxs')
+
+            self.sparse_back_mat = cps.concatenate([self.sparse_back_mat]*self.num_of_kernels,axis=0)#(n_of_k*k^2,x^2)
+            self.sparse_back_mat = cps.concatenate([self.sparse_back_mat]*self.batch_size,axis=1)#(n_of_k*k^2,B*x^2)
         self.rem_batch_size = self.batch_size
 
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
@@ -366,9 +389,6 @@ class Conv2D:
                 self.Y = LeakyReLU(self.S, self.optional_alpha)
             case 'softmax':
                 self.Y = Softmax(self.S)
-        #if self.batch_size == 1:
-            #print('C1',self.S)
-            #print('C2',self.Y)
         return self.Y
         #Forward dziala
     def SetLastDelta_Backward(self, error_delta):
@@ -400,7 +420,8 @@ class Conv2D:
                 learn_delta = np.reshape(learn_delta,shape=(self.num_of_kernels*self.output_size_1d*self.output_size_1d,self.batch_size),order='C')
         
         C = self.sparse_mat.tocoo()
-        r, c, d = C.row, C.col, C.data
+        r, c = C.coords
+        d = C.data
         c_b = (r//(self.output_size_1d*self.output_size_1d)) * self.output_size_1d*self.output_size_1d
         r_b = (c//(self.input_size*self.input_size)) * self.input_size*self.input_size 
         new_r = (c % (self.input_size*self.input_size)) + r_b
@@ -408,10 +429,8 @@ class Conv2D:
         self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.channels,self.num_of_kernels*self.output_size_1d*self.output_size_1d)).tocsr()
 
 
-        #print(self.sparse_mat_T.shape,learn_delta.shape)
         next_delta = self.CPU_Special_Block_Matmul(self.sparse_mat_T,learn_delta, self.input_size*self.input_size, self.output_size_1d*self.output_size_1d, self.batch_size)
         #next_delta = self.sparse_mat_T @ learn_delta #(c*i^2,B)
-        print(np.max(next_delta))
         match HOW:
             case 'GPU':
                 next_delta = np.reshape(next_delta,newshape=(self.channels,self.input_size,self.input_size,self.batch_size),order='C')
@@ -449,9 +468,8 @@ class Conv2D:
                     mod_delta = np.reshape(mod_delta,shape=(self.num_of_kernels,self.batch_size*self.output_size_1d*self.output_size_1d),order='C')#(n_of_k,B*o*o)
 
 
-            mod_delta = np.repeat(mod_delta,self.kernel_size*self.kernel_size,axis=0)#(n_of_k*k^2,B*o*o)
+            mod_delta = np.tile(mod_delta,(1,self.kernel_size*self.kernel_size))#(n_of_k,k^2*B*o*o)
             mod_delta = mod_delta.flatten(order='C') #(n_of_k*k^2*B*o*o)
-            #print(mod_delta.size,self.batch_size)
             '''
             mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
             mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
@@ -468,8 +486,9 @@ class Conv2D:
                     mod_remInputs = np.reshape(self.remInputs_C,newshape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
                 case 'CPU':
                     mod_remInputs = np.reshape(self.remInputs_C,shape=(self.batch_size*self.input_size*self.input_size,self.channels), order='C') #(B*x^2,c)
-
-            kernel_delta = self.sparse_back_mat @ mod_remInputs #(n_of_k*k^2,c)
+        
+            kernel_delta = self.CPU_Special_Block_Matmul(self.sparse_back_mat,mod_remInputs,self.kernel_size**2,self.input_size**2,self.channels)
+            #kernel_delta = self.sparse_back_mat @ mod_remInputs #(n_of_k*k^2,c)
             kernel_delta = kernel_delta / self.batch_size
             
             match HOW:
@@ -483,8 +502,6 @@ class Conv2D:
             summed_delta_for_biases = np.sum(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
             summed_delta_for_biases = summed_delta_for_biases / self.batch_size
 
-            #print('-------------------')
-            #print(kernel_delta)
             if not self.is_frozen:
                 if GLOBAL_OPTIMIZER == 'SGD':
                     self.kernels = self.kernels - learning_rate*kernel_delta #(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
@@ -919,7 +936,7 @@ class Model:
             good_shots_eval += np.sum(list_batch_out == outs)
         curr_acc = good_shots_eval / len(data_base)
         print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
-    def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
+    def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0, show_time = False):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
         '''Actual train function'''
@@ -945,11 +962,21 @@ class Model:
                     batches.append(batch.copy())
                     batch = []
             for batch in batches:
+                if show_time:
+                    start = time.perf_counter()
+
                 batch_count = batch_count + 1
                 for i in range(0, self.size):
                     self.layers[i].batch_size = len(batch)
                 self.Backward(batch, show_acc = show_acc)
                 self.Learn(learning_rate)
+
+                if show_time:
+                    end = time.perf_counter()
+                    time_per_batch = end - start
+                    rest_batches = len(batches) - batch_count
+                    total_time = time_per_batch * rest_batches
+                    print(f"Czas wykonania reszty epocha: {total_time:.3f} s")
 
                 cum_error = cum_error + self.error
             learning_rate = learning_rate * (1 - decay_rate)
