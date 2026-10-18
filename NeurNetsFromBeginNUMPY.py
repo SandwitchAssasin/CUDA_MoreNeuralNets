@@ -152,7 +152,7 @@ class Conv2D:
         #Funkcja mnozaca blokowo dwie macierze - Sparse i Dense, gdzie sparse jest z lewej strony
         #Kazdy blok jest matmulowany z blokiem z macierzy Dense
         #B_shapes to wymiary bloka - odpowiednio: wysokosc w sparse, szerokosc w sparse/ wysokosc w Dense, szerokosc w Dense
-        '''
+        
         S_sh = Sparse.shape
         D_sh = Dense.shape
         S_b_sh = [S_sh[0] // B_shape_0, S_sh[1] // B_shape_1]
@@ -170,8 +170,10 @@ class Conv2D:
                     result_move_p = [sp_y_p * B_shape_0, d_x_p * B_shape_2]
 
                     result[result_move_p[0] : result_move_p[0] + B_shape_0, result_move_p[1] : result_move_p[1] + B_shape_2] += sp_part @ d_part
-        '''
-        result = Sparse @ Dense
+        
+        besult = Sparse @ Dense
+        #print(besult-result)
+        #besult-szybsze, nadal dociera do celu ale ma dużo niestabilności, result szybsze i skuteczniejsze, ale wolniejsze na GPU
         return result
 
     def Compile(self, input_shape):

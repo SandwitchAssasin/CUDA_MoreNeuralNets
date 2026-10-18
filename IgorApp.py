@@ -313,15 +313,15 @@ if PROJECT_NUMBER == 3:
     
     lay = [
     NeurNFN.Conv2D(30,3,'valid',2,'relu'),
-    NeurNFN.Conv2D(30,3,'valid',2,'relu',is_frozen=False),
+    NeurNFN.Conv2D(30,3,'valid',2,'relu',is_frozen=True),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(10,'softmax', is_frozen = False)
+    NeurNFN.Dense(10,'softmax', is_frozen = True)
     ]
     
     
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:5000],epochs = 10000, learning_rate = 0.0015, batch_size=64, show_acc = True, decay_rate = 0)
+    m2.Train(train[:1],epochs = 10000, learning_rate = 0.0005, batch_size=32, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
