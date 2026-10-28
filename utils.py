@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 
 if HOW == "GPU":
     import cupy as np
@@ -30,7 +30,7 @@ def read_idx(filename):
             0x0B: np.int16,
             0x0C: np.int32,
             0x0D: np.float32,
-            0x0E: np.float64,
+            0x0E: np.float32,
             }
         if data_type not in dtype_map:
             raise Exception('Unsupported data type')

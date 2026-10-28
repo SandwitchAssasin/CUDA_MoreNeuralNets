@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 
 if HOW == "GPU":
     import cupy as np
@@ -193,8 +193,11 @@ class Conv2D:
         delta_im_to_col = np.random.randint(1, 7, size=(self.kernel_size*self.kernel_size, self.output_size_1d*self.output_size_1d))
         print(delta_im_to_col)
         prev_mask_col_to_im = np.arange(self.kernel_size*self.kernel_size * self.output_size_1d*self.output_size_1d)
-        prev_mask_col_to_im = np.reshape(prev_mask_col_to_im, shape=(self.kernel_size * self.kernel_size, self.output_size_1d*self.output_size_1d))
-        print(prev_mask_col_to_im)
+        match HOW:
+            case 'CPU':
+                prev_mask_col_to_im = np.reshape(prev_mask_col_to_im, shape=(self.kernel_size * self.kernel_size, self.output_size_1d*self.output_size_1d))
+            case 'GPU':
+                prev_mask_col_to_im = np.reshape(prev_mask_col_to_im, newshape=(self.kernel_size * self.kernel_size, self.output_size_1d*self.output_size_1d))
         mask_col_to_im = np.full(shape=(self.kernel_size*self.kernel_size,self.input_size,self.input_size), fill_value=-1)
 
         for i in range(self.output_size_1d):
@@ -250,7 +253,12 @@ class Conv2D:
                 reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
             case 'CPU':
                 reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
-        kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
+        match HOW:
+            case 'CPU':
+                kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
+            case 'GPU':
+                #To samo, ale shape->newshape w reshape
+                kernels = np.reshape(self.kernels, newshape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
         #input = (b_size, i, i, c)
         inputs = inputs.transpose(0,3,1,2) #(b_size, c, i, i)
         inp_im_to_col = inputs.reshape(self.batch_size, self.channels, self.input_size*self.input_size)[:,:,self.mask_im_to_col]
@@ -298,24 +306,45 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+        match HOW:
+            case 'CPU':
+                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
 
-        kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
-        kernels = kernels.T #(k^2*c, n_of_k)
+                kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
+                kernels = kernels.T #(k^2*c, n_of_k)
 
-        learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
-        learn_delta = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
+                learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
+                learn_delta = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
 
-        next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
-        next_delta = np.reshape(next_delta, shape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
-        next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
+                next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
+                next_delta = np.reshape(next_delta, shape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
+                next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
 
-        next_delta = np.reshape(next_delta, shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
-        delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
-        delta_col_to_im = np.reshape(delta_col_to_im,shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
-        delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
-        delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
-        delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
+                next_delta = np.reshape(next_delta, shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
+                delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
+                delta_col_to_im = np.reshape(delta_col_to_im,shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
+                delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
+                delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
+                delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
+            case 'GPU':
+                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+
+                kernels = np.reshape(self.kernels, newshape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
+                kernels = kernels.T #(k^2*c, n_of_k)
+
+                learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
+                learn_delta = np.reshape(learn_delta, newshape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
+
+                next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
+                next_delta = np.reshape(next_delta, newshape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
+                next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
+
+                next_delta = np.reshape(next_delta, newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
+                delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
+                delta_col_to_im = np.reshape(delta_col_to_im,newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
+                delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
+                delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
+                delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
 
         delta_col_to_im = delta_col_to_im[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]
 
@@ -343,7 +372,8 @@ class Conv2D:
             #learn_delta = (n_of_k, b_size * o * o)
             #self.inp_to_col_remb.T = (b_size * o^2, k^2 * c)
             kernel_delta = learn_delta @ self.inp_to_col_remb.T #(n_of_k, k^2 * c)
-            kernel_delta = kernel_delta.reshape(self.num_of_kernels, self.kernel_size * self.kernel_size, self.channels)
+            kernel_delta = kernel_delta.reshape(self.num_of_kernels, self.channels, self.kernel_size * self.kernel_size)
+            kernel_delta = kernel_delta.transpose(0,2,1)
             kernel_delta = kernel_delta.reshape(self.num_of_kernels, self.kernel_size, self.kernel_size, self.channels)
             kernel_delta = kernel_delta.transpose(0,3,1,2) #(n_of_k, c, k, k)
             kernel_delta = kernel_delta / self.batch_size
