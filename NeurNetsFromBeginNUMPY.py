@@ -247,7 +247,7 @@ class Conv2D:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
-
+        inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
         match HOW:
             case 'GPU':
                 reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
