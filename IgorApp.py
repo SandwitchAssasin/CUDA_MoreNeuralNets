@@ -313,7 +313,7 @@ if PROJECT_NUMBER == 3:
     
     lay = [
     NeurNFN.Conv2D(30,3,'valid',2,'relu'),
-    NeurNFN.Conv2D(30,3,'valid',2,'relu',is_frozen=False),
+    #NeurNFN.Conv2D(30,3,'valid',2,'relu',is_frozen=False),
     NeurNFN.Flatten(),
     NeurNFN.Dense(10,'softmax', is_frozen = False)
     ]
@@ -321,21 +321,35 @@ if PROJECT_NUMBER == 3:
     
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:2000],epochs = 10000, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
+    m2.Train(train[:2000],epochs = 10, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
-    for i in range(16):
-        r = random.randint(0,8000)
-        pred = m2.Forward(np.expand_dims(dataTest_in[r],axis=0))
-        real = dataTest_out[r]
+    match HOW:
+        case 'CPU':
+            for i in range(16):
+                r = random.randint(0,8000)
+                pred = m2.Forward(np.expand_dims(dataTest_in[r],axis=0))
+                real = dataTest_out[r]
 
-        plt.subplot(4,4,i+1)
+                plt.subplot(4,4,i+1)
          
-        plt.imshow(dataTest_in[r].get())
-        ax = plt.gca()
-        ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(real).item()]),fontsize=8,ha='center',transform=ax.transAxes)
-        plt.axis('off')
+                plt.imshow(dataTest_in[r])
+                ax = plt.gca()
+                ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred)]) + '\nreal: ' + str(label_name[np.argmax(real)]),fontsize=8,ha='center',transform=ax.transAxes)
+                plt.axis('off')
+        case 'GPU':
+            for i in range(16):
+                r = random.randint(0,8000)
+                pred = m2.Forward(np.expand_dims(dataTest_in[r],axis=0))
+                real = dataTest_out[r]
+
+                plt.subplot(4,4,i+1)
+         
+                plt.imshow(dataTest_in[r].get())
+                ax = plt.gca()
+                ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred).item()]) + '\nreal: ' + str(label_name[np.argmax(real).item()]),fontsize=8,ha='center',transform=ax.transAxes)
+                plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 4:
     inp = np.array([[[1,0,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,0,2,1,0],[0,0,0,1,1]],[[1,100,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,200,2,1,0],[0,0,0,1,1]]])

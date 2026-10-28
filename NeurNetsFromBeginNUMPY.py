@@ -179,14 +179,16 @@ class Conv2D:
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.output_size_1d*self.output_size_1d), dtype=int)
         for i in range(self.output_size_1d):
             for j in range(self.output_size_1d):
-                part_ar = ar[i:self.kernel_size+i,j:self.kernel_size+j]
+                part_ar = ar[i*self.strides:self.kernel_size+i*self.strides,j*self.strides:self.kernel_size+j*self.strides]
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.output_size_1d + j] = part_ar[:]
-        self.mask_im_to_col = mask_ar
-        inp = np.random.randint(1, 100, size=(self.input_size,self.input_size))
-        #im2col dawanie danych - inp
-        inp_im_to_col = inp.flatten()[self.mask_im_to_col]
 
+        self.mask_im_to_col = mask_ar #(n_of_k, c, k^2, o^2)
+        #inp = np.random.randint(1, 100, size=(self.input_size,self.input_size))
+        #im2col dawanie danych - inp
+        '''
+            inp_im_to_col = np.reshape(inp, shape=(self.batch_size, self.channels, self.input_size*self.input_size))[:,:,self.mask_im_to_col]
+        '''
         #col2im - maska
         delta_im_to_col = np.random.randint(1, 7, size=(self.kernel_size*self.kernel_size, self.output_size_1d*self.output_size_1d))
         print(delta_im_to_col)
@@ -205,11 +207,12 @@ class Conv2D:
 
         self.mask_col_to_im = mask_col_to_im
         #Dawanie danych col2im - delta_im_to_col
+        '''
         delta_col_to_im = delta_im_to_col.flatten()[self.mask_col_to_im]
         delta_col_to_im = np.reshape(delta_col_to_im,shape=(self.kernel_size*self.kernel_size,self.input_size,self.input_size))
         delta_col_to_im[mask_col_to_im == -1] = 0
         delta_col_to_im = np.sum(delta_col_to_im,axis=0)
-
+        '''
 
 
         std = 1
@@ -246,6 +249,22 @@ class Conv2D:
                 reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
             case 'CPU':
                 reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
+        kernels = np.reshape(self.kernels,shape=(self.num_of_kernels, self.channels * self.kernel_size * self.kernel_size))
+        #input = (b_size, i, i, c)
+        inputs = np.transpose(inputs, axes=(0,3,1,2)) #(b_size, c, i, i)
+        inp_im_to_col = np.reshape(inputs, shape=(self.batch_size, self.channels, self.input_size*self.input_size))[:,:,self.mask_im_to_col]
+        #inp_im_to_col = (b_size, c, k^2, o^2)
+        #print('ALA',inp_im_to_col.shape, np.reshape(inputs, shape=(self.batch_size, self.channels, self.input_size*self.input_size)).shape)
+        inp_im_to_col = np.transpose(inp_im_to_col, axes=(2,1,0,3)) #(k^2, c, b_size, o^2)
+        inp_im_to_col = np.reshape(inp_im_to_col, shape=(self.kernel_size * self.kernel_size * self.channels, self.batch_size * self.output_size_1d * self.output_size_1d))
+        self.inp_to_col_remb = inp_im_to_col
+        #(k^2*c, b_size * o^2)
+
+        output = kernels @ inp_im_to_col #(n_of_k, b_size * o^2)
+        output = np.reshape(output, shape=(self.num_of_kernels, self.batch_size, self.output_size_1d, self.output_size_1d))
+        output = np.transpose(output, axes=(1,2,3,0)) #(n_of_k, b_size, o, o)
+        self.output = output
+
         self.output += reshaped_biases
         self.S = self.output
         match self.activation:
@@ -301,8 +320,18 @@ class Conv2D:
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
             learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-            #(num_of_kernels, channels, k_size, k_size)
-            #GRADIENTY DOBRE
+            rem_learn_delta = learn_delta.copy()
+            
+            learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
+            learn_delta = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
+            #learn_delta = (n_of_k, b_size * o * o)
+            #self.inp_to_col_remb.T = (b_size * o^2, k^2 * c)
+            kernel_delta = learn_delta @ self.inp_to_col_remb.T #(n_of_k, k^2 * c)
+            kernel_delta = np.reshape(kernel_delta, shape=(self.num_of_kernels, self.kernel_size * self.kernel_size, self.channels))
+            kernel_delta = np.reshape(kernel_delta, shape=(self.num_of_kernels, self.kernel_size, self.kernel_size, self.channels))
+            kernel_delta = np.transpose(kernel_delta, axes=(0,3,1,2)) #(n_of_k, c, k, k)
+            kernel_delta = kernel_delta / self.batch_size
+
             #Updating weights and biases
             summed_delta_for_biases = np.sum(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
             summed_delta_for_biases = summed_delta_for_biases / self.batch_size
@@ -334,26 +363,6 @@ class Conv2D:
 
                     self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
                     self.biases = self.biases - adam_g_biases.astype(np.float32)
-                mod_kernels = np.transpose(self.kernels,axes=(0,3,1,2)) #(n_of_k,c,k,k) OKEJ
-                match HOW:
-                    case 'GPU':
-                        mod_kernels = np.reshape(mod_kernels,newshape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
-                    case 'CPU':
-                        mod_kernels = np.reshape(mod_kernels,shape=(self.num_of_kernels,self.channels*self.kernel_size*self.kernel_size),order='C')#(n_of_k,c*k*k)
-
-                mod_kernels = np.repeat(mod_kernels,self.output_size_1d*self.output_size_1d,axis=1)#(n_of_k,c*k*k*o^2)
-                mod_kernels = mod_kernels.flatten(order='C') #(n_of_k*c*k*k*o^2)
-
-                self.sparse_mat.data[:] = mod_kernels#(n_of_k*o^2,c*x^2)
-
-                C = self.sparse_mat.tocoo()
-                r, c, d = C.row, C.col, C.data
-
-                r_b = (r//(self.output_size_1d*self.output_size_1d)) * self.input_size*self.input_size
-                c_b = (c//(self.input_size*self.input_size)) * self.output_size_1d*self.output_size_1d
-                new_r = (c % (self.input_size*self.input_size)) + r_b
-                new_c = (r % (self.output_size_1d*self.output_size_1d)) + c_b
-                self.sparse_mat_T =  cps.coo_matrix((d,(new_r,new_c)),shape = (self.input_size*self.input_size*self.num_of_kernels,self.channels*self.output_size_1d*self.output_size_1d)).tocsr()
 class Dropout:
     def __init__(self):
         self.isTrainable = True
