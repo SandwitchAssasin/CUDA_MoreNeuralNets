@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 
 if HOW == "GPU":
     import cupy as np
@@ -141,8 +141,6 @@ if PROJECT_NUMBER == 1:
         real = np.array(d[1])
         print(irises_res[(int)(np.argmax(real))], ":", irises_res[(int)(np.argmax(predictions))], ":" , np.round(BladPredykcji(predictions,real),2))
 if PROJECT_NUMBER == 2:
-    print(np.cuda.runtime.getDeviceCount())
-    print(np.cuda.runtime.getDeviceProperties(0)['name'])
     train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
     train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
     test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
@@ -195,12 +193,12 @@ if PROJECT_NUMBER == 2:
     '''
     #Moze nie dzialac gdyz zmienilem troche zasady treningu
     lay = [
-    NeurNFN.Conv2D(20,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(40,3,0,2,'sigmoid'),
-    NeurNFN.Conv2D(80,3,0,2,'sigmoid'),
+    NeurNFN.Conv2D(20,3,0,2,'relu'),
+    NeurNFN.Conv2D(40,3,0,2,'relu'),
+    NeurNFN.Conv2D(80,3,0,2,'relu'),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(50,'sigmoid'),
-    NeurNFN.Dense(10,'sigmoid'),
+    NeurNFN.Dense(50,'relu'),
+    NeurNFN.Dense(10,'softmax'),
     ]
     #lay = [l1,l2,l3,lf,l4l,l4]
     m2 = NeurNFN.Model((28,28,1), lay)
@@ -311,7 +309,7 @@ if PROJECT_NUMBER == 3:
     #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
     
     #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
-    
+    '''
     lay = [
     NeurNFN.Conv2D(32,3,'same',1,'linear'),
     NeurNFN.BatchNormalization(),
@@ -336,11 +334,18 @@ if PROJECT_NUMBER == 3:
 
     NeurNFN.Dense(10,'softmax')
     ]
-    
+    '''
+    lay = [
+        NeurNFN.Conv2D_Transpose(30,3,'valid',2,'relu'),
+        NeurNFN.Conv2D(4,3,'same',2,'relu', is_frozen=True),
+        NeurNFN.Flatten(),
+
+        NeurNFN.Dense(10,'softmax', is_frozen=True)
+    ]
     
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train,epochs = 10, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
+    m2.Train(train[:1],epochs = 1000, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
