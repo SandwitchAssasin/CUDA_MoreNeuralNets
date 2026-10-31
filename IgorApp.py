@@ -336,8 +336,8 @@ if PROJECT_NUMBER == 3:
     ]
     '''
     lay = [
-        NeurNFN.Conv2D_Transpose(30,3,'valid',2,'relu'),
-        NeurNFN.Conv2D(4,3,'same',2,'relu', is_frozen=True),
+        NeurNFN.Conv2D_Transpose(10,3,'valid',2,'relu'),
+        NeurNFN.Conv2D_Transpose(10,3,'valid',2,'relu', is_frozen = False),
         NeurNFN.Flatten(),
 
         NeurNFN.Dense(10,'softmax', is_frozen=True)
