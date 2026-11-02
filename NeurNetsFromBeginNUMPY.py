@@ -435,10 +435,10 @@ class Conv2D_Transpose:
         else:
             self.padNum = 0
         self.input_size = input_shape[0] + 2*self.padNum
-        self.stretched_input_size = self.input_size + self.input_size * (self.strides - 1) - (self.strides - 1)
         self.a = (self.input_size + 2 * self.padNum - self.kernel_size) % self.strides
         self.channels = input_shape[2]
-        self.output_size_1d = self.strides * (self.stretched_input_size - 1) + self.a + self.kernel_size - 2 * self.padNum
+        self.output_size_1d = self.strides * (self.input_size - 1) + self.a + self.kernel_size - 2 * self.padNum
+        print('KAMERA', self.output_size_1d)
         self.output_size = [self.output_size_1d,self.output_size_1d,self.num_of_kernels]
         
         #input_size - size of input - width of an input image
@@ -452,7 +452,6 @@ class Conv2D_Transpose:
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
         ar = np.arange(self.output_size_1d*self.output_size_1d)
         ar = np.reshape(ar, (self.output_size_1d, self.output_size_1d))
-        print('LA', self.output_size_1d, self.stretched_input_size, self.a, self.padNum)
 
         #im2col - maska
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
@@ -579,6 +578,7 @@ class Conv2D_Transpose:
         #This is [n-1] layer
         self.delta = error_delta
     def Backward(self):
+        #ZLE
         '''Calculates the delta for the layer in back'''
         match self.activation:
             case 'linear':
