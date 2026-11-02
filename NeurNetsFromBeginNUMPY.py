@@ -162,12 +162,7 @@ class Conv2D:
         self.output_size_1d = math.floor((self.input_size - self.kernel_size)/self.strides) + 1
         self.output_size = [self.output_size_1d,self.output_size_1d,self.num_of_kernels]
 
-        #input_size - size of input - width of an input image
-        #first we do a template of modified kernel so it will be like weight matrix for dense
-        #templ_kernel - a kernel with strings like 'w00', 'w01' etc.
-        #templ_small_kernel - a input-sized matrix of zeroes with one templ_kernel on itself (as in convolutions)
-        #templ_modified_kernel - a dense-like weight matrix with strings, as it is just a template
-        #templates are done, so the calculations can be done much faster (I think so)
+
 
         #Making kernels and biases
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
@@ -190,7 +185,6 @@ class Conv2D:
         '''
         #col2im - maska
         delta_im_to_col = np.random.randint(1, 7, size=(self.kernel_size*self.kernel_size, self.output_size_1d*self.output_size_1d))
-        print(delta_im_to_col)
         prev_mask_col_to_im = np.arange(self.kernel_size*self.kernel_size * self.output_size_1d*self.output_size_1d)
         match HOW:
             case 'CPU':
@@ -262,7 +256,6 @@ class Conv2D:
         inputs = inputs.transpose(0,3,1,2) #(b_size, c, i, i)
         inp_im_to_col = inputs.reshape(self.batch_size, self.channels, self.input_size*self.input_size)[:,:,self.mask_im_to_col]
         #inp_im_to_col = (b_size, c, k^2, o^2)
-        #print('ALA',inp_im_to_col.shape, np.reshape(inputs, shape=(self.batch_size, self.channels, self.input_size*self.input_size)).shape)
         inp_im_to_col = inp_im_to_col.transpose(2,1,0,3) #(k^2, c, b_size, o^2)
         inp_im_to_col = inp_im_to_col.reshape(self.kernel_size * self.kernel_size * self.channels, self.batch_size * self.output_size_1d * self.output_size_1d)
         self.inp_to_col_remb = inp_im_to_col
@@ -434,31 +427,27 @@ class Conv2D_Transpose:
             self.padNum = math.floor(self.kernel_size / 2)
         else:
             self.padNum = 0
-        self.input_size = input_shape[0] + 2*self.padNum
-        self.a = (self.input_size + 2 * self.padNum - self.kernel_size) % self.strides
+        self.input_size = input_shape[0]
+        self.a_zero = (self.input_size - self.kernel_size) % self.strides
         self.channels = input_shape[2]
-        self.output_size_1d = self.strides * (self.input_size - 1) + self.a + self.kernel_size - 2 * self.padNum
-        print('KAMERA', self.output_size_1d)
-        self.output_size = [self.output_size_1d,self.output_size_1d,self.num_of_kernels]
+        self.output_size_1d = self.strides * (self.input_size - 1) + self.a_zero + self.kernel_size #Zwykly output size bez cropowania
+
+        self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
+
         
-        #input_size - size of input - width of an input image
-        #first we do a template of modified kernel so it will be like weight matrix for dense
-        #templ_kernel - a kernel with strings like 'w00', 'w01' etc.
-        #templ_small_kernel - a input-sized matrix of zeroes with one templ_kernel on itself (as in convolutions)
-        #templ_modified_kernel - a dense-like weight matrix with strings, as it is just a template
-        #templates are done, so the calculations can be done much faster (I think so)
 
         #Making kernels and biases
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
-        ar = np.arange(self.output_size_1d*self.output_size_1d)
-        ar = np.reshape(ar, (self.output_size_1d, self.output_size_1d))
+        ar = np.arange((self.output_size_1d)*(self.output_size_1d))
+        ar = np.reshape(ar, ((self.output_size_1d), (self.output_size_1d)))
 
         #im2col - maska
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
         for i in range(self.input_size):
             for j in range(self.input_size):
-                part_ar = ar[i*self.strides:self.kernel_size+i*self.strides,j*self.strides:self.kernel_size+j*self.strides]
+                part_ar = ar[i + self.padNum:self.kernel_size*self.strides+i+ self.padNum: self.strides,j+ self.padNum:self.kernel_size*self.strides+j+ self.padNum: self.strides]
                 part_ar = part_ar.flatten()
+                print(part_ar.shape)
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
 
         self.mask_im_to_col = mask_ar #(n_of_k, c, k^2, o^2)
@@ -468,8 +457,6 @@ class Conv2D_Transpose:
             inp_im_to_col = np.reshape(inp, shape=(self.batch_size, self.num_of_kernels, self.output_size_1d*self.output_size_1d))[:,:,self.mask_im_to_col]
         '''
         #col2im - maska
-        delta_im_to_col = np.random.randint(1, 7, size=(self.kernel_size*self.kernel_size, self.input_size*self.input_size))
-        print(delta_im_to_col)
         prev_mask_col_to_im = np.arange(self.kernel_size*self.kernel_size * self.input_size*self.input_size)
         match HOW:
             case 'CPU':
@@ -525,7 +512,6 @@ class Conv2D_Transpose:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
-        #inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
         match HOW:
             case 'GPU':
                 reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
@@ -559,6 +545,10 @@ class Conv2D_Transpose:
         self.output = output_col_to_im
 
         self.output += reshaped_biases
+        #DODANE
+        self.output = self.output[:,self.padNum:self.output_size_1d - self.padNum,self.padNum:self.output_size_1d - self.padNum,:]
+        
+
         self.S = self.output
         match self.activation:
             case 'linear':
@@ -595,7 +585,9 @@ class Conv2D_Transpose:
             case 'CPU':
                 #TO JEST DOBRE
                 learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+                learn_delta = np.pad(learn_delta, ((0,0),(self.padNum, self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
                 learn_delta = np.transpose(learn_delta, (3,0,1,2)) #(n_of_k, B, o, o)
+
                 l_delta_im_to_col = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size, self.output_size_1d*self.output_size_1d))[:,:,self.mask_im_to_col]
                 #learn_delta = (n_of_k, B, k^2, i^2)
                 l_delta_im_to_col = np.transpose(l_delta_im_to_col, (0, 2, 1, 3)) #(n_of_k, k^2, B, i^2)
@@ -630,7 +622,6 @@ class Conv2D_Transpose:
                 delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
                 delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
 
-        input_delta = input_delta[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]
 
         return input_delta#(B,i,i,c)
     def Learn(self, learning_rate):
@@ -648,7 +639,9 @@ class Conv2D_Transpose:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
+            #self.delta = np.pad(self.delta, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
             learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+            learn_delta = np.pad(learn_delta, ((0,0),(self.padNum, self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
             rem_learn_delta = learn_delta.copy()
             
             mod_rem_inps = self.rem_inputs #(B, i, i, c)
