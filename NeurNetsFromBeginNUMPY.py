@@ -427,6 +427,7 @@ class Conv2D_Transpose:
             self.padNum = math.floor(self.kernel_size / 2)
         else:
             self.padNum = 0
+        print(input_shape)
         self.input_size = input_shape[0]
         self.a_zero = (self.input_size - self.kernel_size) % self.strides
         self.channels = input_shape[2]
@@ -435,7 +436,6 @@ class Conv2D_Transpose:
         self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
 
         
-
         #Making kernels and biases
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
         ar = np.arange((self.output_size_1d)*(self.output_size_1d))
@@ -445,9 +445,8 @@ class Conv2D_Transpose:
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
         for i in range(self.input_size):
             for j in range(self.input_size):
-                part_ar = ar[i + self.padNum:self.kernel_size*self.strides+i+ self.padNum: self.strides,j+ self.padNum:self.kernel_size*self.strides+j+ self.padNum: self.strides]
+                part_ar = ar[i:self.kernel_size*self.strides+i: self.strides,j:self.kernel_size*self.strides+j: self.strides]
                 part_ar = part_ar.flatten()
-                print(part_ar.shape)
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
 
         self.mask_im_to_col = mask_ar #(n_of_k, c, k^2, o^2)
@@ -929,6 +928,34 @@ class Flatten:
         self.delta = error_delta 
     def Backward(self):
         next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
+        return next_delta
+class Reshape:
+    def __init__(self, shape):
+        self.isTrainable = False
+        self.batch_size = 0
+        self.shape = shape
+    def Compile(self, input_size):
+        self.size = input_size
+        self.input_shape = self.size
+        self.output_size = self.shape
+        print('alala',self.input_shape,self.output_size)
+        self.S = None
+    def Forward(self, inputs):
+        self.batch_size = inputs.shape[0]
+        self.remInputs = inputs
+        if isinstance(self.shape, int):
+            self.outputs = np.reshape(inputs,(self.batch_size,self.shape),order='C')
+        elif len(self.shape) == 3:
+            self.outputs = np.reshape(inputs,(self.batch_size,self.shape[0],self.shape[1],self.shape[2]),order='C')
+        self.S = self.outputs
+        return self.outputs
+    def SetLastDelta_Backward(self, error_delta):
+        self.delta = error_delta 
+    def Backward(self):
+        if isinstance(self.input_shape, int):
+            next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape),order='C')
+        elif len(self.input_shape) == 3:
+            next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         return next_delta
 class Model:
     def __init__(self, input_size, layers, batch_size = 1):
