@@ -17,7 +17,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 1
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -105,7 +105,7 @@ if PROJECT_NUMBER == 1:
             dataTest.append(d)
 
     #Mozliwe ze dziala, tylko po prostu nie potrafi poprawnie predictowac
-    
+    '''
     l1_2 = NeurNFN.Dense(30,'linear')
     ld1 = NeurNFN.BatchNormalization()
     ld1p = NeurNFN.LeakyReLU_L(0.1)
@@ -118,21 +118,22 @@ if PROJECT_NUMBER == 1:
     l4_2 = NeurNFN.Dense(3,'softmax')
     
     lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
-    
     '''
+    
     lay = [
     NeurNFN.Dense(30,'sigmoid'),
     NeurNFN.Dense(70,'sigmoid'),
     NeurNFN.Dense(70,'sigmoid'),
     NeurNFN.Dense(3,'softmax')
     ]
-    '''
+    
     print('KETE', len(dataTrain))
     print(dataTrain)
 
     random.shuffle(dataTrain)
     m2 = NeurNFN.Model(4, lay)
-    m2.Train(dataTrain,epochs = 400, learning_rate = 0.002, batch_size=50)
+    #m2.Compile(50)
+    m2.Train(dataTrain,epochs = 40, learning_rate = 0.002, batch_size=50)
 
 
     for d in dataTest:

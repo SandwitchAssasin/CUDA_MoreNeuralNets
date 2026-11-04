@@ -1,5 +1,10 @@
 #CPU/GPU
 HOW = "CPU"
+#True/False
+LOAD = True
+SAVE = True
+#Zawsze ma rozszerzenie npz
+FILE_TO_SAVE = "Model1"
 
 if HOW == "GPU":
     import cupy as np
@@ -14,7 +19,7 @@ import matplotlib.pyplot as plt
 GLOBAL_OPTIMIZER = 'ADAM'
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
-class Dense:
+class Dense:      
     def __init__(self, size, activation = 'linear', optional_alpha = 0, is_frozen = False):
         self.output_size = size
         self.activation = activation
@@ -44,7 +49,25 @@ class Dense:
             self.v_t_weights = np.zeros((self.input_size,self.output_size),dtype=np.float32)
             self.v_t_biases = np.zeros(self.output_size,dtype=np.float32)
 
-
+    def learnable_params(self):
+        name = 'Dense'
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            kr = (name, self.weights, self.biases)
+        else:
+            kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
+        return kr
+    def load_learnable_params(self, kr):
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            self.weights = kr[0]
+            self.biases = kr[1]
+        else:
+            self.weights = kr[0]
+            self.biases = kr[1]
+            self.t = kr[2]
+            self.m_t_weights = kr[3]
+            self.m_t_biases = kr[4]
+            self.v_t_weights = kr[5]
+            self.v_t_biases = kr[6]
     def Forward(self, inputs):
         '''inputs->outputs'''
 
@@ -989,19 +1012,8 @@ class Model:
                 self.layers[i].batch_size = self.batch_size
         self.layer_outputSizes = [l.output_size for l in self.layers]
         self.isCompiled = True
-    '''
-    def skinForward(self,inputs):
-        batch_input = []
-        batch_input.append(inputs[0,:,:,:])
-        for i in range(30):
-            #dummy_input = np.random.normal(loc=0,scale=0.3,size=inputs[0,:,:,:].shape,dtype=np.float32)\
-            dummy_input = np.zeros(shape=inputs[0,:,:,:].shape,dtype=np.float32)
-            batch_input.append(dummy_input)
-        batch_input = np.array(batch_input)
-        #print('DEFENSE', batch_input)
-        preds = self.Forward(batch_input)
-        return preds[0]
-    '''
+        if LOAD:
+            self.LoadAllLayers()
     def Forward(self, inputs):
         '''Inputs->outputs'''
         if(not self.isCompiled):
@@ -1102,6 +1114,65 @@ class Model:
             good_shots_eval += np.sum(list_batch_out == outs)
         curr_acc = good_shots_eval / len(data_base)
         print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
+    def SaveAllLayers(self):
+        name_d = {} #Zlicza ile razy dany typ warstwy wystapil
+        l_p_d = {} #Trzyma osobno parametry kazdej warstwy
+        l_p_d['Opt'] = GLOBAL_OPTIMIZER
+        for layer in self.layers:
+            kr = layer.learnable_params()
+            if(kr[0] == 'Dense'):
+                #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
+                if not GLOBAL_OPTIMIZER == 'ADAM':
+                    weights = kr[1]
+                    biases = kr[2]
+                    name_d['Dense'] = name_d.get('Dense',0) + 1
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'weights'] = kr[1]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'biases'] = kr[2]
+                else:
+                    weights = kr[1]
+                    biases = kr[2]
+                    t = kr[3]
+                    m_t_weights = kr[4]
+                    m_t_biases = kr[5]
+                    v_t_weights = kr[6]
+                    v_t_biases = kr[7]
+                    name_d['Dense'] = name_d.get('Dense',0) + 1
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'weights'] = kr[1]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'biases'] = kr[2]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 't'] = kr[3]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'm_t_weights'] = kr[4]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'm_t_biases'] = kr[5]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'v_t_weights'] = kr[6]
+                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'v_t_biases'] = kr[7]
+        print(l_p_d.keys())
+        np.savez(FILE_TO_SAVE + '.npz',**l_p_d)
+    def LoadAllLayers(self):
+        with np.load(FILE_TO_SAVE + '.npz') as data:
+            #data - slownik
+            name_d = {} #Zlicza ile razy dany typ warstwy wystapil
+            if(data['Opt'] != GLOBAL_OPTIMIZER):
+                raise Exception('Zly optimizer!')
+            for layer in self.layers:
+                if(isinstance(layer, Dense)):
+                    #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        name_d['Dense'] = name_d.get('Dense',0) + 1
+                        ccurr_name = 'Dense' + str(name_d.get('Dense', 0))
+                        kr = (data[curr_name + 'weights'], 
+                              data[curr_name + 'biases'],
+                              )
+                    else:
+                        name_d['Dense'] = name_d.get('Dense',0) + 1
+                        curr_name = 'Dense' + str(name_d.get('Dense', 0))
+                        kr = (data[curr_name + 'weights'], 
+                              data[curr_name + 'biases'],
+                              data[curr_name + 't'],
+                              data[curr_name + 'm_t_weights'],
+                              data[curr_name + 'm_t_biases'],
+                              data[curr_name + 'v_t_weights'],
+                              data[curr_name + 'v_t_biases'],
+                              )
+                layer.load_learnable_params(kr)
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
@@ -1139,31 +1210,6 @@ class Model:
             
             cum_error = cum_error / len(data_base)
             curr_acc = self.good_shots / len(data_base)
-            '''
-            elif self.isConv:
-                input_db = data_base[0]
-                output_db = data_base[1]
-                if input_db.shape[0] != output_db.shape[0]:
-                    raise Exception('Input and output sizes are not equal!')
-                counterF = 0
-                counterHowMany = input_db.shape[0] #The same as output_db.shape[0]
-                counterE = 0
-                while(counterE <= input_db.shape[0]):
-                    if counterHowMany < self.batch_size:
-                        counterE = counterF + counterHowMany
-                    else:
-                        counterE = counterF + self.batch_size
-                    input_batch = input_db[counterF:counterE]
-                    output_batch = output_db[counterF:counterE]
-                    for i in range(0, self.size):
-                        self.layers[i].batch_size = counterE - counterF
-                    self.ConvBackward(input_batch,output_batch)
-                    self.Learn(learning_rate)
-                    cum_error = cum_error + self.error
-
-                    counterF = counterF + self.batch_size
-                cum_error = cum_error / output_db.shape[0]
-            '''
             if not show_acc:
                 print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
             else:
@@ -1175,6 +1221,8 @@ class Model:
                 self.layers[i].isTraining = False
             if isinstance(self.layers[i], Conv2D):
                 self.layers[i].isTraining = False
+        if SAVE:
+            self.SaveAllLayers()
 
 
 #Sigmoid wiec wyjscia sa od [0,1]
