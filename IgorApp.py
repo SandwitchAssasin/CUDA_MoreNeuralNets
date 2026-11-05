@@ -17,7 +17,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 1
+PROJECT_NUMBER = 3
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -121,9 +121,9 @@ if PROJECT_NUMBER == 1:
     '''
     
     lay = [
-    NeurNFN.Dense(30,'sigmoid'),
-    NeurNFN.Dense(70,'sigmoid'),
-    NeurNFN.Dense(70,'sigmoid'),
+    NeurNFN.Dense(30,'relu'),
+    NeurNFN.Dense(70,'relu'),
+    NeurNFN.Dense(70,'relu'),
     NeurNFN.Dense(3,'softmax')
     ]
     
@@ -336,12 +336,10 @@ if PROJECT_NUMBER == 3:
     NeurNFN.Dense(10,'softmax')
     ]
     '''
+    
     lay = [
-        NeurNFN.Conv2D_Transpose(30,3,'same',2,'relu'),
-        NeurNFN.Flatten(),
-        NeurNFN.Dense(100,'relu'),
-        NeurNFN.Reshape((10,10,1)),
-        NeurNFN.Conv2D_Transpose(30,3,'same',1,'relu'),
+        NeurNFN.Conv2D(10,3,'v',2,'relu'),
+        NeurNFN.Conv2D(10,3,'v',2,'relu'),
         NeurNFN.Flatten(),
 
         NeurNFN.Dense(10,'softmax', is_frozen=True)
@@ -349,7 +347,7 @@ if PROJECT_NUMBER == 3:
     
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:100],epochs = 1000, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
+    m2.Train(train[:3],epochs = 30, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))

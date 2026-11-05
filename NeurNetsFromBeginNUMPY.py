@@ -4,7 +4,7 @@ HOW = "CPU"
 LOAD = True
 SAVE = True
 #Zawsze ma rozszerzenie npz
-FILE_TO_SAVE = "Model1"
+FILE_TO_SAVE = "Model1c"
 
 if HOW == "GPU":
     import cupy as np
@@ -259,7 +259,25 @@ class Conv2D:
             self.m_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
             self.v_t_kernels = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
             self.v_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
-
+    def learnable_params(self):
+        name = 'Conv2d'
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            kr = (name, self.kernels, self.biases)
+        else:
+            kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
+        return kr
+    def load_learnable_params(self, kr):
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            self.kernels = kr[0]
+            self.biases = kr[1]
+        else:
+            self.kernels = kr[0]
+            self.biases = kr[1]
+            self.t = kr[2]
+            self.m_t_kernels = kr[3]
+            self.m_t_biases = kr[4]
+            self.v_t_kernels = kr[5]
+            self.v_t_biases = kr[6]
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
@@ -990,6 +1008,7 @@ class Model:
         self.layer_outputSizes = []
         self.batch_size = batch_size    
         self.isConv = False
+        self.name = 'Model'
 
         self.good_shots = 0 #How much good predictions?
         if not isinstance(input_size,int):
@@ -1010,7 +1029,14 @@ class Model:
                 self.layers[i].batch_size = self.batch_size
             if isinstance(self.layers[i], Conv2D):
                 self.layers[i].batch_size = self.batch_size
-        self.layer_outputSizes = [l.output_size for l in self.layers]
+
+
+        self.layer_outputSizes = []
+        for l in self.layers:
+            if isinstance(l.output_size, int):
+                self.layer_outputSizes.append([1, 1, l.output_size])
+            elif len(l.output_size) == 3:
+                self.layer_outputSizes.append(l.output_size)
         self.isCompiled = True
         if LOAD:
             self.LoadAllLayers()
@@ -1036,7 +1062,7 @@ class Model:
             raise Exception('Compile the model before using it!')
 
         self.error = 0
-        er_delta = np.zeros((self.batch_size,self.layer_outputSizes[-1]))
+        er_delta = np.zeros((self.batch_size,self.layer_outputSizes[-1][-1]))
         batch_inputs = []
         batch_real_values = []
         for data in batch:
@@ -1115,43 +1141,77 @@ class Model:
         curr_acc = good_shots_eval / len(data_base)
         print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
     def SaveAllLayers(self):
+        #Max dla conv2d, nie dalej niz tensor 3 wymiarowy przy output_size
         name_d = {} #Zlicza ile razy dany typ warstwy wystapil
         l_p_d = {} #Trzyma osobno parametry kazdej warstwy
         l_p_d['Opt'] = GLOBAL_OPTIMIZER
+        l_p_d['name'] = self.name
+        l_p_d[self.name] = self.layer_outputSizes
         for layer in self.layers:
-            kr = layer.learnable_params()
-            if(kr[0] == 'Dense'):
-                #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
-                if not GLOBAL_OPTIMIZER == 'ADAM':
-                    weights = kr[1]
-                    biases = kr[2]
-                    name_d['Dense'] = name_d.get('Dense',0) + 1
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'weights'] = kr[1]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'biases'] = kr[2]
-                else:
-                    weights = kr[1]
-                    biases = kr[2]
-                    t = kr[3]
-                    m_t_weights = kr[4]
-                    m_t_biases = kr[5]
-                    v_t_weights = kr[6]
-                    v_t_biases = kr[7]
-                    name_d['Dense'] = name_d.get('Dense',0) + 1
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'weights'] = kr[1]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'biases'] = kr[2]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 't'] = kr[3]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'm_t_weights'] = kr[4]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'm_t_biases'] = kr[5]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'v_t_weights'] = kr[6]
-                    l_p_d['Dense' + str(name_d.get('Dense', 0)) + 'v_t_biases'] = kr[7]
-        print(l_p_d.keys())
+            if layer.isTrainable == True:
+                kr = layer.learnable_params()
+                if(kr[0] == 'Dense'):
+                    #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
+                    local_name = kr[0]
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        weights = kr[1]
+                        biases = kr[2]
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'weights'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                    else:
+                        weights = kr[1]
+                        biases = kr[2]
+                        t = kr[3]
+                        m_t_weights = kr[4]
+                        m_t_biases = kr[5]
+                        v_t_weights = kr[6]
+                        v_t_biases = kr[7]
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'weights'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 't'] = kr[3]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_weights'] = kr[4]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[5]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_weights'] = kr[6]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[7]
+                if(kr[0] == 'Conv2d'):
+                    #kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
+                    local_name = kr[0]
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        weights = kr[1]
+                        biases = kr[2]
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'kernels'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                    else:
+                        weights = kr[1]
+                        biases = kr[2]
+                        t = kr[3]
+                        m_t_weights = kr[4]
+                        m_t_biases = kr[5]
+                        v_t_weights = kr[6]
+                        v_t_biases = kr[7]
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'kernels'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 't'] = kr[3]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_kernels'] = kr[4]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[5]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_kernels'] = kr[6]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[7]
         np.savez(FILE_TO_SAVE + '.npz',**l_p_d)
     def LoadAllLayers(self):
         with np.load(FILE_TO_SAVE + '.npz') as data:
             #data - slownik
             name_d = {} #Zlicza ile razy dany typ warstwy wystapil
-            if(data['Opt'] != GLOBAL_OPTIMIZER):
-                raise Exception('Zly optimizer!')
+            if data['Opt'] != GLOBAL_OPTIMIZER:
+                raise Exception(f'Zly optimizer! Jest: {GLOBAL_OPTIMIZER}, powinno byc: {data['Opt']}')
+            print(data[self.name])
+            if (data[self.name] != self.layer_outputSizes).any():
+                raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
+            if data['name'] != self.name:
+                raise Exception(f'Zla nazwa! Jest: {self.name}, powinno byc: {data['name']}')
             for layer in self.layers:
                 if(isinstance(layer, Dense)):
                     #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
@@ -1172,7 +1232,8 @@ class Model:
                               data[curr_name + 'v_t_weights'],
                               data[curr_name + 'v_t_biases'],
                               )
-                layer.load_learnable_params(kr)
+                if layer.isTrainable == True:
+                    layer.load_learnable_params(kr)
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
