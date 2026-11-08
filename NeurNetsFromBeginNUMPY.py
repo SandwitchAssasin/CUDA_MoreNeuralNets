@@ -1,7 +1,7 @@
 #CPU/GPU
 HOW = "CPU"
 #True/False
-LOAD = True
+LOAD = False
 SAVE = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
@@ -339,45 +339,28 @@ class Conv2D:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
+        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+
         match HOW:
             case 'CPU':
-                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-
                 kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
-                kernels = kernels.T #(k^2*c, n_of_k)
-
-                learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
-                learn_delta = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
-
-                next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
-                next_delta = np.reshape(next_delta, shape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
-                next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
-
-                next_delta = np.reshape(next_delta, shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
-                delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
-                delta_col_to_im = np.reshape(delta_col_to_im,shape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
-                delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
-                delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
-                delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
             case 'GPU':
-                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-
                 kernels = np.reshape(self.kernels, newshape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
-                kernels = kernels.T #(k^2*c, n_of_k)
+        kernels = kernels.T #(k^2*c, n_of_k)
 
-                learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
-                learn_delta = np.reshape(learn_delta, newshape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
+        learn_delta = learn_delta.transpose(3,0,1,2) #(n_of_k, b_size, o, o)
+        learn_delta = learn_delta.reshape(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d)
 
-                next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
-                next_delta = np.reshape(next_delta, newshape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
-                next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
+        next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
+        next_delta = next_delta.reshape(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d)
+        next_delta = next_delta.transpose(2,1,0,3) #(b_size, c, k^2, o^2)
 
-                next_delta = np.reshape(next_delta, newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
-                delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
-                delta_col_to_im = np.reshape(delta_col_to_im,newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
-                delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
-                delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
-                delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
+        next_delta = next_delta.reshape(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d)
+        delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
+        delta_col_to_im = delta_col_to_im.reshape(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size)
+        delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
+        delta_col_to_im = delta_col_to_im.sum(axis=2) #(b_size, c, i, i)
+        delta_col_to_im = delta_col_to_im.transpose(0,2,3,1)#(b_size, i, i, c)
 
         delta_col_to_im = delta_col_to_im[:,self.padNum:self.input_size - self.padNum,self.padNum:self.input_size - self.padNum,:]
 
@@ -548,7 +531,25 @@ class Conv2D_Transpose:
             self.m_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
             self.v_t_kernels = np.zeros((self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32)
             self.v_t_biases = np.zeros(self.num_of_kernels,dtype=np.float32)
-
+    def learnable_params(self):
+        name = 'Conv2d_Transpose'
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            kr = (name, self.kernels, self.biases)
+        else:
+            kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
+        return kr
+    def load_learnable_params(self, kr):
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            self.kernels = kr[0]
+            self.biases = kr[1]
+        else:
+            self.kernels = kr[0]
+            self.biases = kr[1]
+            self.t = kr[2]
+            self.m_t_kernels = kr[3]
+            self.m_t_biases = kr[4]
+            self.v_t_kernels = kr[5]
+            self.v_t_biases = kr[6]
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
@@ -569,18 +570,18 @@ class Conv2D_Transpose:
         #kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
         mod_kernels = np.transpose(self.kernels, (1,0,2,3))
         #(c, n_of_k, k, k)
-        mod_kernels = np.reshape(mod_kernels, shape=(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size))
+        mod_kernels = mod_kernels.reshape(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size)
         output = mod_inputs @ mod_kernels #(B * i^2, n_of_k * k^2)
-        output = np.reshape(output, shape=(self.batch_size, self.input_size*self.input_size, self.num_of_kernels, self.kernel_size * self.kernel_size))
-        output = np.transpose(output, (0,2,3,1)) #(B, n_of_k, k^2, i^2)
+        output = output.reshape(self.batch_size, self.input_size*self.input_size, self.num_of_kernels, self.kernel_size * self.kernel_size)
+        output = output.transpose(0,2,3,1) #(B, n_of_k, k^2, i^2)
 
-        output = np.reshape(output,shape=(self.batch_size, self.num_of_kernels, self.kernel_size*self.kernel_size*self.input_size*self.input_size))
+        output = output.reshape(self.batch_size, self.num_of_kernels, self.kernel_size*self.kernel_size*self.input_size*self.input_size)
         output_col_to_im = output[:,:,self.mask_col_to_im]
-        output_col_to_im = np.reshape(output_col_to_im,shape=(self.batch_size, self.num_of_kernels, self.kernel_size*self.kernel_size,self.output_size_1d,self.output_size_1d))
+        output_col_to_im = output_col_to_im.reshape(self.batch_size, self.num_of_kernels, self.kernel_size*self.kernel_size,self.output_size_1d,self.output_size_1d)
         output_col_to_im[:, :, self.mask_col_to_im == -1] = 0
-        output_col_to_im = np.sum(output_col_to_im,axis=2) #(b_size, num_of_k, o, o)
+        output_col_to_im = output_col_to_im.sum(axis=2) #(b_size, num_of_k, o, o)
 
-        output_col_to_im = np.transpose(output_col_to_im, (0,2,3,1)) #(b_size, o, o, n_of_k)
+        output_col_to_im = output_col_to_im.transpose(0,2,3,1) #(b_size, o, o, n_of_k)
 
         self.output = output_col_to_im
 
@@ -621,46 +622,23 @@ class Conv2D_Transpose:
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
-        match HOW:
-            case 'CPU':
-                #TO JEST DOBRE
-                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-                learn_delta = np.pad(learn_delta, ((0,0),(self.padNum, self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
-                learn_delta = np.transpose(learn_delta, (3,0,1,2)) #(n_of_k, B, o, o)
+        learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
+        learn_delta = np.pad(learn_delta, ((0,0),(self.padNum, self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
+        learn_delta = learn_delta.transpose(3,0,1,2) #(n_of_k, B, o, o)
 
-                l_delta_im_to_col = np.reshape(learn_delta, shape=(self.num_of_kernels, self.batch_size, self.output_size_1d*self.output_size_1d))[:,:,self.mask_im_to_col]
-                #learn_delta = (n_of_k, B, k^2, i^2)
-                l_delta_im_to_col = np.transpose(l_delta_im_to_col, (0, 2, 1, 3)) #(n_of_k, k^2, B, i^2)
-                l_delta_im_to_col = np.reshape(l_delta_im_to_col, shape=(self.num_of_kernels * self.kernel_size * self.kernel_size, self.batch_size * self.input_size * self.input_size))
-                #(n_of_k * k^2, B * i^2)
+        l_delta_im_to_col = learn_delta.reshape(self.num_of_kernels, self.batch_size, self.output_size_1d*self.output_size_1d)[:,:,self.mask_im_to_col]
+        #learn_delta = (n_of_k, B, k^2, i^2)
+        l_delta_im_to_col = l_delta_im_to_col.transpose(0, 2, 1, 3) #(n_of_k, k^2, B, i^2)
+        l_delta_im_to_col = l_delta_im_to_col.reshape(self.num_of_kernels * self.kernel_size * self.kernel_size, self.batch_size * self.input_size * self.input_size)
+        #(n_of_k * k^2, B * i^2)
 
-                #kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
-                mod_kernels = np.transpose(self.kernels, (1,0,2,3)) #(c, n_of_k, k, k)
-                mod_kernels = np.reshape(mod_kernels, shape=(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size))
+        #kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
+        mod_kernels = np.transpose(self.kernels, (1,0,2,3)) #(c, n_of_k, k, k)
+        mod_kernels = mod_kernels.reshape(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size)
 
-                input_delta = mod_kernels @ l_delta_im_to_col #(c, B * i^2)
-                input_delta = np.reshape(input_delta, shape=(self.channels, self.batch_size, self.input_size, self.input_size))
-                input_delta = np.transpose(input_delta, (1, 2, 3, 0)) #(B, i, i, c)
-            case 'GPU':
-                #TO NIE
-                learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
-
-                kernels = np.reshape(self.kernels, newshape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
-                kernels = kernels.T #(k^2*c, n_of_k)
-
-                learn_delta = np.transpose(learn_delta, axes=(3,0,1,2)) #(n_of_k, b_size, o, o)
-                learn_delta = np.reshape(learn_delta, newshape=(self.num_of_kernels, self.batch_size * self.output_size_1d * self.output_size_1d))
-
-                next_delta = kernels @ learn_delta #(k^2*c, b_size * o^2)
-                next_delta = np.reshape(next_delta, newshape=(self.kernel_size * self.kernel_size, self.channels, self.batch_size, self.output_size_1d * self.output_size_1d))
-                next_delta = np.transpose(next_delta, axes=(2,1,0,3)) #(b_size, c, k^2, o^2)
-
-                next_delta = np.reshape(next_delta, newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size*self.output_size_1d*self.output_size_1d))
-                delta_col_to_im = next_delta[:,:,self.mask_col_to_im]
-                delta_col_to_im = np.reshape(delta_col_to_im,newshape=(self.batch_size, self.channels, self.kernel_size*self.kernel_size,self.input_size,self.input_size))
-                delta_col_to_im[:,:,self.mask_col_to_im == -1] = 0
-                delta_col_to_im = np.sum(delta_col_to_im,axis=2) #(b_size, c, i, i)
-                delta_col_to_im = np.transpose(delta_col_to_im, axes=(0,2,3,1))#(b_size, i, i, c)
+        input_delta = mod_kernels @ l_delta_im_to_col #(c, B * i^2)
+        input_delta = input_delta.reshape(self.channels, self.batch_size, self.input_size, self.input_size)
+        input_delta = input_delta.transpose(1, 2, 3, 0) #(B, i, i, c)
 
 
         return input_delta#(B,i,i,c)
@@ -679,28 +657,27 @@ class Conv2D_Transpose:
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
-            #self.delta = np.pad(self.delta, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
             learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
             learn_delta = np.pad(learn_delta, ((0,0),(self.padNum, self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
             rem_learn_delta = learn_delta.copy()
             
             mod_rem_inps = self.rem_inputs #(B, i, i, c)
-            mod_rem_inps = np.reshape(mod_rem_inps, shape=(self.batch_size * self.input_size * self.input_size, self.channels))
+            mod_rem_inps = mod_rem_inps.reshape(self.batch_size * self.input_size * self.input_size, self.channels)
             #delta = (batch_size,output_s,output_s,num_of_kernels)
-            learn_delta = np.transpose(learn_delta, (0, 3, 1, 2))
-            l_delta_im_to_col = np.reshape(learn_delta, shape=(self.batch_size, self.num_of_kernels, self.output_size_1d*self.output_size_1d))[:,:,self.mask_im_to_col]
+            learn_delta = learn_delta.transpose(0, 3, 1, 2)
+            l_delta_im_to_col = learn_delta.reshape(self.batch_size, self.num_of_kernels, self.output_size_1d*self.output_size_1d)[:,:,self.mask_im_to_col]
             #delta_im_to_col = (B, n_of_k, k^2, i^2)
-            l_delta_im_to_col = np.transpose(l_delta_im_to_col, (1,2,0,3)) #(n_of_k, k^2, B, i^2)
-            l_delta_im_to_col = np.reshape(l_delta_im_to_col, shape=(self.num_of_kernels * self.kernel_size * self.kernel_size, self.batch_size * self.input_size * self.input_size))
+            l_delta_im_to_col = l_delta_im_to_col.transpose(1,2,0,3) #(n_of_k, k^2, B, i^2)
+            l_delta_im_to_col = l_delta_im_to_col.reshape(self.num_of_kernels * self.kernel_size * self.kernel_size, self.batch_size * self.input_size * self.input_size)
             
             kernel_delta = l_delta_im_to_col @ mod_rem_inps #(n_of_k * k^2, c)
-            kernel_delta = np.reshape(kernel_delta, (self.num_of_kernels, self.kernel_size, self.kernel_size, self.channels))
-            kernel_delta = np.transpose(kernel_delta, (0,3,1,2))
+            kernel_delta = kernel_delta.reshape(self.num_of_kernels, self.kernel_size, self.kernel_size, self.channels)
+            kernel_delta = kernel_delta.transpose(0,3,1,2)
 
             kernel_delta = kernel_delta / self.batch_size
 
             #Updating weights and biases
-            summed_delta_for_biases = np.sum(rem_learn_delta,axis=(0,1,2)) #(num_of_kernels)
+            summed_delta_for_biases = rem_learn_delta.sum(axis=(0,1,2)) #(num_of_kernels)
             summed_delta_for_biases = summed_delta_for_biases / self.batch_size
 
             if not self.is_frozen:
@@ -792,7 +769,6 @@ class LayerNormalization:
             self.biases = self.biases - learning_rate*summed_delta
 '''
 class BatchNormalization:
-    #Jest ok
     def __init__(self):
         self.isTrainable = True
         self.isTraining = True
@@ -821,7 +797,31 @@ class BatchNormalization:
             self.m_t_biases = np.zeros((self.size,),dtype=np.float32)
             self.v_t_gammas = np.zeros((self.size,),dtype=np.float32)
             self.v_t_biases = np.zeros((self.size,),dtype=np.float32)
-
+    def learnable_params(self):
+        name = 'BatchNorm'
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            kr = (name, self.gammas, self.biases, self.running_means, self.running_vars, self.iter)
+        else:
+            kr = (name, self.gammas, self.biases, self.running_means, self.running_vars, self.iter, self.t, self.m_t_gammas, self.m_t_biases, self.v_t_gammas, self.v_t_biases)
+        return kr
+    def load_learnable_params(self, kr):
+        if not GLOBAL_OPTIMIZER == 'ADAM':
+            self.gammas = kr[0]
+            self.biases = kr[1]
+            self.running_means = kr[2]
+            self.running_vars = kr[3]
+            self.iter = kr[4]
+        else:
+            self.gammas = kr[0]
+            self.biases = kr[1]
+            self.running_means = kr[2]
+            self.running_vars = kr[3]
+            self.iter = kr[4]
+            self.t = kr[5]
+            self.m_t_gammas = kr[6]
+            self.m_t_biases = kr[7]
+            self.v_t_gammas = kr[8]
+            self.v_t_biases = kr[9]
     def Forward(self, inputs):
         self.remInputs = inputs
         if self.isTraining:
@@ -836,7 +836,6 @@ class BatchNormalization:
             self.normalized_x = (inputs - self.means)/np.sqrt(self.vars + self.epsilon)
             self.outputs = self.gammas * self.normalized_x + self.biases
             self.S = self.outputs 
-
             if self.iter != 0:
                 self.running_means = (1-self.momentum)*self.running_means + self.momentum * self.means
                 self.running_vars = (1-self.momentum)*self.running_vars + self.momentum * self.vars
@@ -998,7 +997,7 @@ class Reshape:
         elif len(self.input_shape) == 3:
             next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         return next_delta
-class Model:
+class Sequential:
     def __init__(self, input_size, layers, batch_size = 1):
         self.input_size = input_size
         self.size = len(layers)
@@ -1029,6 +1028,8 @@ class Model:
                 self.layers[i].batch_size = self.batch_size
             if isinstance(self.layers[i], Conv2D):
                 self.layers[i].batch_size = self.batch_size
+            if isinstance(self.layers[i], Conv2D_Transpose):
+                self.layers[i].batch_size = self.batch_size
 
 
         self.layer_outputSizes = []
@@ -1055,14 +1056,8 @@ class Model:
         for i in range(0, self.size):
             x = self.layers[i].Forward(x) 
         return x
-    def Backward(self, batch, show_acc = False):
-        '''Calculating deltas and error'''
-
-        if(not self.isCompiled):
-            raise Exception('Compile the model before using it!')
-
-        self.error = 0
-        er_delta = np.zeros((self.batch_size,self.layer_outputSizes[-1][-1]))
+    def MakeDelta(self):
+        batch = self.curr_batch
         batch_inputs = []
         batch_real_values = []
         for data in batch:
@@ -1073,8 +1068,7 @@ class Model:
         batch_real_values_matrix = np.array(batch_real_values)
 
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
-        er = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
-        self.error = er
+
         '''
         #Error---------------------------------------
         
@@ -1088,17 +1082,37 @@ class Model:
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
+
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
+
+        #Just a normal error, not a delta
+        self.error = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
+        if self.show_acc:
+            self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
+
+        return er_delta
+    def Backward(self, batch, show_acc = False):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        self.show_acc = show_acc
+        self.curr_batch = batch
+        
+        er_delta = self.MakeDelta()
         
 
-        self.err = er_delta
         #Calculating deltas of layers----------------
         
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
-        for i in range(self.size-1, 0,-1):
-            self.layers[i-1].delta = self.layers[i].Backward()
-        if show_acc:
-            self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
+        for i in range(self.size-1, -1,-1):
+            if i > 0:
+                self.layers[i-1].delta = self.layers[i].Backward()
+            else:
+                delta_to_input_of_model = self.layers[i].Backward()
+
+        return delta_to_input_of_model
     def Learn(self, learning_rate):
         '''Using deltas to learn the net'''
         if(not self.isCompiled):
@@ -1150,23 +1164,14 @@ class Model:
         for layer in self.layers:
             if layer.isTrainable == True:
                 kr = layer.learnable_params()
-                if(kr[0] == 'Dense'):
+                if kr[0] == 'Dense':
                     #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
                     local_name = kr[0]
                     if not GLOBAL_OPTIMIZER == 'ADAM':
-                        weights = kr[1]
-                        biases = kr[2]
                         name_d[local_name] = name_d.get(local_name,0) + 1
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'weights'] = kr[1]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
                     else:
-                        weights = kr[1]
-                        biases = kr[2]
-                        t = kr[3]
-                        m_t_weights = kr[4]
-                        m_t_biases = kr[5]
-                        v_t_weights = kr[6]
-                        v_t_biases = kr[7]
                         name_d[local_name] = name_d.get(local_name,0) + 1
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'weights'] = kr[1]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
@@ -1175,23 +1180,14 @@ class Model:
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[5]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_weights'] = kr[6]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[7]
-                if(kr[0] == 'Conv2d'):
+                if kr[0] == 'Conv2d' or kr[0] == 'Conv2d_Transpose':
                     #kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
                     local_name = kr[0]
                     if not GLOBAL_OPTIMIZER == 'ADAM':
-                        weights = kr[1]
-                        biases = kr[2]
                         name_d[local_name] = name_d.get(local_name,0) + 1
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'kernels'] = kr[1]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
                     else:
-                        weights = kr[1]
-                        biases = kr[2]
-                        t = kr[3]
-                        m_t_weights = kr[4]
-                        m_t_biases = kr[5]
-                        v_t_weights = kr[6]
-                        v_t_biases = kr[7]
                         name_d[local_name] = name_d.get(local_name,0) + 1
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'kernels'] = kr[1]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
@@ -1200,7 +1196,29 @@ class Model:
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[5]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_kernels'] = kr[6]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[7]
-        np.savez(FILE_TO_SAVE + '.npz',**l_p_d)
+                if kr[0] == 'BatchNorm':
+                    #kr = (name, self.gammas, self.biases, self.running_means, self.running_vars, self.iter, self.t, self.m_t_gammas, self.m_t_biases, self.v_t_gammas, self.v_t_biases)
+                    local_name = kr[0]
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'gammas'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'running_means'] = kr[3]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'running_vars'] = kr[4]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'iter'] = kr[5]
+                    else:
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'gammas'] = kr[1]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'biases'] = kr[2]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'running_means'] = kr[3]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'running_vars'] = kr[4]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'iter'] = kr[5]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 't'] = kr[6]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_gammas'] = kr[7]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[8]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_gammas'] = kr[9]
+                        l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[10]
+        np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
     def LoadAllLayers(self):
         with np.load(FILE_TO_SAVE + '.npz') as data:
             #data - slownik
@@ -1208,6 +1226,8 @@ class Model:
             if data['Opt'] != GLOBAL_OPTIMIZER:
                 raise Exception(f'Zly optimizer! Jest: {GLOBAL_OPTIMIZER}, powinno byc: {data['Opt']}')
             print(data[self.name])
+            if len(data[self.name]) != len(self.layer_outputSizes):
+                raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
             if (data[self.name] != self.layer_outputSizes).any():
                 raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
             if data['name'] != self.name:
@@ -1215,21 +1235,88 @@ class Model:
             for layer in self.layers:
                 if(isinstance(layer, Dense)):
                     #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
+                    local_name = 'Dense'
                     if not GLOBAL_OPTIMIZER == 'ADAM':
-                        name_d['Dense'] = name_d.get('Dense',0) + 1
-                        ccurr_name = 'Dense' + str(name_d.get('Dense', 0))
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
                         kr = (data[curr_name + 'weights'], 
                               data[curr_name + 'biases'],
                               )
                     else:
-                        name_d['Dense'] = name_d.get('Dense',0) + 1
-                        curr_name = 'Dense' + str(name_d.get('Dense', 0))
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
                         kr = (data[curr_name + 'weights'], 
                               data[curr_name + 'biases'],
                               data[curr_name + 't'],
                               data[curr_name + 'm_t_weights'],
                               data[curr_name + 'm_t_biases'],
                               data[curr_name + 'v_t_weights'],
+                              data[curr_name + 'v_t_biases'],
+                              )
+                if(isinstance(layer, Conv2D)):
+                    #kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
+                    local_name = 'Conv2d'
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'weights'], 
+                              data[curr_name + 'biases'],
+                              )
+                    else:
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'kernels'], 
+                              data[curr_name + 'biases'],
+                              data[curr_name + 't'],
+                              data[curr_name + 'm_t_kernels'],
+                              data[curr_name + 'm_t_biases'],
+                              data[curr_name + 'v_t_kernels'],
+                              data[curr_name + 'v_t_biases'],
+                              )
+                if(isinstance(layer, Conv2D_Transpose)):
+                    #kr = (name, self.kernels, self.biases, self.t, self.m_t_kernels, self.m_t_biases, self.v_t_kernels, self.v_t_biases)
+                    local_name = 'Conv2d_Transpose'
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'weights'], 
+                              data[curr_name + 'biases'],
+                              )
+                    else:
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'kernels'], 
+                              data[curr_name + 'biases'],
+                              data[curr_name + 't'],
+                              data[curr_name + 'm_t_kernels'],
+                              data[curr_name + 'm_t_biases'],
+                              data[curr_name + 'v_t_kernels'],
+                              data[curr_name + 'v_t_biases'],
+                              )
+                if(isinstance(layer, BatchNormalization)):
+                    #kr = (name, self.gammas, self.biases, self.running_means, self.running_vars, self.iter, self.t, self.m_t_gammas, self.m_t_biases, self.v_t_gammas, self.v_t_biases)
+                    local_name = 'BatchNorm'
+                    if not GLOBAL_OPTIMIZER == 'ADAM':
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'gammas'], 
+                              data[curr_name + 'biases'],
+                              data[curr_name + 'running_means'],
+                              data[curr_name + 'running_vars'],
+                              data[curr_name + 'iter'],
+                              )
+                    else:
+                        name_d[local_name] = name_d.get(local_name,0) + 1
+                        curr_name = local_name + str(name_d.get(local_name, 0))
+                        kr = (data[curr_name + 'gammas'], 
+                              data[curr_name + 'biases'],
+                              data[curr_name + 'running_means'],
+                              data[curr_name + 'running_vars'],
+                              data[curr_name + 'iter'],
+                              data[curr_name + 't'],
+                              data[curr_name + 'm_t_gammas'],
+                              data[curr_name + 'm_t_biases'],
+                              data[curr_name + 'v_t_gammas'],
                               data[curr_name + 'v_t_biases'],
                               )
                 if layer.isTrainable == True:
@@ -1282,8 +1369,11 @@ class Model:
                 self.layers[i].isTraining = False
             if isinstance(self.layers[i], Conv2D):
                 self.layers[i].isTraining = False
+            if isinstance(self.layers[i], Conv2D_Transpose):
+                self.layers[i].isTraining = False
         if SAVE:
             self.SaveAllLayers()
+            print('Saved')
 
 
 #Sigmoid wiec wyjscia sa od [0,1]

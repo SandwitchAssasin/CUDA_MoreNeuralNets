@@ -11,6 +11,7 @@ import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
 import numpy as NUMPY
 import random 
+import types
 
 if HOW == "GPU":
     print(np.cuda.runtime.getDeviceCount())
@@ -35,7 +36,7 @@ if PROJECT_NUMBER == 0:
     NeurNFN.Dense(1,'sigmoid'),
     ]
 
-    m = NeurNFN.Model(2, lay)
+    m = NeurNFN.Sequential(2, lay)
     m.Train(databs,epochs = 240, learning_rate = 0.005, batch_size=8)
     plt.subplot(1,2,1)
     plt.xlim(0,4.5)
@@ -105,35 +106,33 @@ if PROJECT_NUMBER == 1:
             dataTest.append(d)
 
     #Mozliwe ze dziala, tylko po prostu nie potrafi poprawnie predictowac
-    '''
-    l1_2 = NeurNFN.Dense(30,'linear')
-    ld1 = NeurNFN.BatchNormalization()
-    ld1p = NeurNFN.LeakyReLU_L(0.1)
-    l2_2 = NeurNFN.Dense(70,'linear')
-    ld2 = NeurNFN.BatchNormalization()
-    ld2p = NeurNFN.LeakyReLU_L(0.1)
-    l3_2 = NeurNFN.Dense(70,'linear')
-    ld3 = NeurNFN.BatchNormalization()
-    ld3p = NeurNFN.LeakyReLU_L(0.1)
-    l4_2 = NeurNFN.Dense(3,'softmax')
     
-    lay = [l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
-    '''
+    lay = [NeurNFN.Dense(30,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Dense(70,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Dense(70,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Dense(3,'softmax')]
     
+    
+    '''
     lay = [
     NeurNFN.Dense(30,'relu'),
     NeurNFN.Dense(70,'relu'),
     NeurNFN.Dense(70,'relu'),
     NeurNFN.Dense(3,'softmax')
     ]
-    
+    '''
     print('KETE', len(dataTrain))
     print(dataTrain)
 
     random.shuffle(dataTrain)
-    m2 = NeurNFN.Model(4, lay)
-    #m2.Compile(50)
-    m2.Train(dataTrain,epochs = 40, learning_rate = 0.002, batch_size=50)
+    m2 = NeurNFN.Sequential(4, lay)
+    m2.Train(dataTrain,epochs = 10, learning_rate = 0.002, batch_size=50, show_acc=True)
 
 
     for d in dataTest:
@@ -202,7 +201,7 @@ if PROJECT_NUMBER == 2:
     NeurNFN.Dense(10,'softmax'),
     ]
     #lay = [l1,l2,l3,lf,l4l,l4]
-    m2 = NeurNFN.Model((28,28,1), lay)
+    m2 = NeurNFN.Sequential((28,28,1), lay)
     m2.Train(dataTrain,epochs = 7, learning_rate = 0.01, batch_size=50)
     
     ratio = 0
@@ -307,9 +306,7 @@ if PROJECT_NUMBER == 3:
         test.append(dataline)
     
 
-    #JAK NIE MA BN TO NIE HASHUJ BIASÓW W CONV2D!!!!
-    
-    #DZIALA Z SUM / B_SIZE DLA BIASOW, ale tylko dla jednej warstwy, co pozwala wnioskowac ze backward nie dziala dobrze
+
     '''
     lay = [
     NeurNFN.Conv2D(32,3,'same',1,'linear'),
@@ -338,16 +335,51 @@ if PROJECT_NUMBER == 3:
     '''
     
     lay = [
-        NeurNFN.Conv2D(10,3,'v',2,'relu'),
-        NeurNFN.Conv2D(10,3,'v',2,'relu'),
+        NeurNFN.Conv2D_Transpose(10,3,'v',1,'relu'),
         NeurNFN.Flatten(),
 
         NeurNFN.Dense(10,'softmax', is_frozen=True)
     ]
-    
+    def MakeDelta_new(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+            batch_real_values.append(data[1])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        batch_real_values_matrix = np.array(batch_real_values)
+
+        predictions_batch = self.Forward(batch_inputs_matrix).copy()
+
+        '''
+        #Error---------------------------------------
+        
+        #SquaredError
+        
+        er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
+        
+        er_delta = er_delta
+        '''
+        
+        #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
+        if(self.layers[-1].activation != 'softmax'):
+            raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
+
+        er_delta = predictions_batch - batch_real_values_matrix #Error delta
+
+        #Just a normal error, not a delta
+        self.error = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
+        if self.show_acc:
+            self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
+
+        return er_delta
+
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
-    m2 = NeurNFN.Model((32,32,3), lay)
-    m2.Train(train[:3],epochs = 30, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
+    m2 = NeurNFN.Sequential((32,32,3), lay)
+    m2.MakeDelta = types.MethodType(MakeDelta_new, m2)
+    m2.Train(train[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
