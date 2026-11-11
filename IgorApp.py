@@ -36,7 +36,7 @@ if PROJECT_NUMBER == 0:
     NeurNFN.Dense(1,'sigmoid'),
     ]
 
-    m = NeurNFN.Sequential(2, lay)
+    m = NeurNFN.Sequential('model', 2, lay)
     m.Train(databs,epochs = 240, learning_rate = 0.005, batch_size=8)
     plt.subplot(1,2,1)
     plt.xlim(0,4.5)
@@ -131,7 +131,7 @@ if PROJECT_NUMBER == 1:
     print(dataTrain)
 
     random.shuffle(dataTrain)
-    m2 = NeurNFN.Sequential(4, lay)
+    m2 = NeurNFN.Sequential('model', 4, lay)
     m2.Train(dataTrain,epochs = 10, learning_rate = 0.002, batch_size=50, show_acc=True)
 
 
@@ -166,27 +166,21 @@ if PROJECT_NUMBER == 2:
         dataline.append(test_images[i])
         dataline.append(test_labels[i])
         dataTest.append(dataline)
-    print('AA',dataTrain[0][0].shape,dataTrain[0][1].shape)
     lay = [
     NeurNFN.Conv2D(30,3,'v',2,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(50,'relu'),
     NeurNFN.Dense(10,'softmax'),
     ]
-    #lay = [l1,l2,l3,lf,l4l,l4]
-    print('JK',dataTest[0][0].shape)
-    m2 = NeurNFN.Sequential((28,28,1), lay)
+
+    m2 = NeurNFN.Sequential('model', (28,28,1), lay)
     m2.Train(dataTrain[:],epochs = 1, learning_rate = 0.01, batch_size=50, show_acc = True)
-    print('TELE')
     
-    m2.Evaluate(dataTest[:5])
-    print('LLA', dataTest[0][0].shape)
+    m2.Evaluate(dataTest)
     for i in range(16):
         tester_img = dataTrain[i][0]
         tester_img = np.expand_dims(tester_img, axis=0)
-        print("JJ", tester_img.shape)
         pred = m2.Forward(tester_img)
-        print(pred, dataTrain[i][1])
 
         plt.subplot(4,4,i+1)
         
@@ -324,16 +318,6 @@ if PROJECT_NUMBER == 3:
         batch_real_values_matrix = np.array(batch_real_values)
 
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
-
-        '''
-        #Error---------------------------------------
-        
-        #SquaredError
-        
-        er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
-        
-        er_delta = er_delta
-        '''
         
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
         if(self.layers[-1].activation != 'softmax'):
@@ -350,7 +334,7 @@ if PROJECT_NUMBER == 3:
 
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
     print('JK', train[0][0].shape)
-    m2 = NeurNFN.Sequential((32,32,3), lay)
+    m2 = NeurNFN.Sequential('model', (32,32,3), lay)
     m2.MakeDelta = types.MethodType(MakeDelta_new, m2)
     m2.Train(train[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
