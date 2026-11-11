@@ -18,7 +18,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 2
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -146,87 +146,59 @@ if PROJECT_NUMBER == 2:
     test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
     test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
 
-    train_images = np.expand_dims(train_images,axis=3)
     train_images = train_images / 255
-    test_images = np.expand_dims(test_images,axis=3)
     test_images = test_images / 255
-    print(test_images.shape)
+    train_images = np.expand_dims(train_images, axis=3)
+    test_images = np.expand_dims(test_images, axis=3)
     
     train_labels = utils.turn_int_into_one_hot(train_labels)
     test_labels = utils.turn_int_into_one_hot(test_labels)
-
-    dataTrain = [train_images, train_labels]
     dataTest = []
+    dataTrain = []
+
+    for i in range(train_images.shape[0]):
+        dataline = []
+        dataline.append(train_images[i])
+        dataline.append(train_labels[i])
+        dataTrain.append(dataline)
     for i in range(test_images.shape[0]):
         dataline = []
-        dataline.append(np.expand_dims(test_images[i],0))
+        dataline.append(test_images[i])
         dataline.append(test_labels[i])
         dataTest.append(dataline)
-    '''
-    lf = NeurNFN.Flatten()
-    l1_2 = NeurNFN.Dense(200,'linear')
-    ld1 = NeurNFN.BatchNormalization()
-    ld1p = NeurNFN.LeakyReLU_L(0.1)
-    l2_2 = NeurNFN.Dense(250,'linear')
-    ld2 = NeurNFN.BatchNormalization()
-    ld2p = NeurNFN.LeakyReLU_L(0.1)
-    l3_2 = NeurNFN.Dense(250,'linear')
-    ld3 = NeurNFN.BatchNormalization()
-    ld3p = NeurNFN.LeakyReLU_L(0.1)
-    l4_2 = NeurNFN.Dense(10,'softmax')
-
-    lay = [lf,l1_2,ld1,ld1p,l2_2,ld2,ld2p,l3_2,ld3,ld3p,l4_2]
-    '''
-    #Warstwy aktywacji nie dzialaja z conv2D!!! (Na razie). Sam batchNorm tez daje nany, tylko wolniej
-    '''
-    l1_2 = NeurNFN.Conv2D(num_of_kernels=10,kernel_size=3,padding=0,strides=2,activation='relu')
-    ld1 = NeurNFN.BatchNormalization()
-    l2_2 = NeurNFN.Conv2D(num_of_kernels=20,kernel_size=3,padding=0,strides=2,activation='relu')
-    ld2 = NeurNFN.BatchNormalization()
-    l3_2 = NeurNFN.Conv2D(num_of_kernels=40,kernel_size=3,padding=0,strides=2,activation='relu')
-    ld3 = NeurNFN.BatchNormalization()
-    lf = NeurNFN.Flatten()
-    l4_2p = NeurNFN.Dense(1000,'sigmoid')
-    ld3p = NeurNFN.BatchNormalization()
-    l4_2 = NeurNFN.Dense(10,'softmax')
-    lay = [l1_2,ld1,l2_2,ld2,l3_2,ld3,lf,l4_2p,ld3p,l4_2]
-    '''
-    #Moze nie dzialac gdyz zmienilem troche zasady treningu
+    print('AA',dataTrain[0][0].shape,dataTrain[0][1].shape)
     lay = [
-    NeurNFN.Conv2D(20,3,0,2,'relu'),
-    NeurNFN.Conv2D(40,3,0,2,'relu'),
-    NeurNFN.Conv2D(80,3,0,2,'relu'),
+    NeurNFN.Conv2D(30,3,'v',2,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(50,'relu'),
     NeurNFN.Dense(10,'softmax'),
     ]
     #lay = [l1,l2,l3,lf,l4l,l4]
+    print('JK',dataTest[0][0].shape)
     m2 = NeurNFN.Sequential((28,28,1), lay)
-    m2.Train(dataTrain,epochs = 7, learning_rate = 0.01, batch_size=50)
+    m2.Train(dataTrain[:],epochs = 1, learning_rate = 0.01, batch_size=50, show_acc = True)
+    print('TELE')
     
-    ratio = 0
-    for d in dataTest:
-        predictions = m2.Forward(np.expand_dims(d[0],axis=0))
-        real = d[1]
-        if np.argmax(real).item() == np.argmax(predictions).item():
-            ratio = ratio + 1
-    ratio = ratio / len(dataTest)
-    print('wynik:')
-    print(ratio)
-    
-    print(test_labels[0:16])
-    print(test_images.shape)
+    m2.Evaluate(dataTest[:5])
+    print('LLA', dataTest[0][0].shape)
     for i in range(16):
-        print('MELEL')
-        pred = m2.Forward(np.expand_dims(test_images[i],axis=0))
+        tester_img = dataTrain[i][0]
+        tester_img = np.expand_dims(tester_img, axis=0)
+        print("JJ", tester_img.shape)
+        pred = m2.Forward(tester_img)
+        print(pred, dataTrain[i][1])
 
         plt.subplot(4,4,i+1)
         
-        plt.imshow(test_images[i].get(),cmap = 'gray')
-        ax = plt.gca()
-        ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(test_labels[i]).item()),fontsize=8,ha='center',transform=ax.transAxes)
-        print(test_labels[i])
-        print(pred)
+        match HOW:
+            case 'CPU':
+                plt.imshow(tester_img[0],cmap = 'gray')
+                ax = plt.gca()
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred)) + 'real: ' + str(np.argmax(dataTrain[i][1])),fontsize=8,ha='center',transform=ax.transAxes)
+            case 'GPU':
+                plt.imshow(tester_img.get()[0],cmap = 'gray')
+                ax = plt.gca()
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(dataTrain[i][1]).item()),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 3:   
@@ -335,7 +307,7 @@ if PROJECT_NUMBER == 3:
     '''
     
     lay = [
-        NeurNFN.Conv2D_Transpose(10,3,'v',1,'relu'),
+        NeurNFN.Conv2D(10,3,'v',1,'relu'),
         NeurNFN.Flatten(),
 
         NeurNFN.Dense(10,'softmax', is_frozen=True)
@@ -377,6 +349,7 @@ if PROJECT_NUMBER == 3:
         return er_delta
 
     #Przeuczenie nie dziala na conv2D bez dense (zamrozone dense)
+    print('JK', train[0][0].shape)
     m2 = NeurNFN.Sequential((32,32,3), lay)
     m2.MakeDelta = types.MethodType(MakeDelta_new, m2)
     m2.Train(train[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)

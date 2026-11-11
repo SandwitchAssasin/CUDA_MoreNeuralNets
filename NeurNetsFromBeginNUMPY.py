@@ -1411,6 +1411,7 @@ def Softmax(X):
     S = np.zeros(shape=X.shape, dtype=np.float32)
     dims = X.shape
     z = np.exp(X, dtype = np.float32)
+    eps = 0.0000001
     z_ = np.sum(z,axis=1)
-    S = (z.T/z_).T #Simply dividing each batch by its z_[i]
+    S = (z.T/(z_ + eps)).T #Simply dividing each batch by its z_[i]
     return S 
