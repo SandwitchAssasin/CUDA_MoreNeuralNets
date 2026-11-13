@@ -1221,22 +1221,17 @@ class Sequential:
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'm_t_biases'] = kr[8]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_gammas'] = kr[9]
                         l_p_d[local_name + str(name_d.get(local_name, 0)) + 'v_t_biases'] = kr[10]
-        if l_p_d == None:
+        if czy_do_pliku:
             np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
 
     def LoadAllLayers(self):
         with np.load(FILE_TO_SAVE + '.npz') as data:
             #data - slownik
             name_d = {} #Zlicza ile razy dany typ warstwy wystapil
-            if data['Opt'] != GLOBAL_OPTIMIZER:
-                raise Exception(f'Zly optimizer! Jest: {GLOBAL_OPTIMIZER}, powinno byc: {data['Opt']}')
-            print(data[self.name])
             if len(data[self.name]) != len(self.layer_outputSizes):
                 raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
             if (data[self.name] != self.layer_outputSizes).any():
                 raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
-            if data['name'] != self.name:
-                raise Exception(f'Zla nazwa! Jest: {self.name}, powinno byc: {data['name']}')
             for layer in self.layers:
                 if(isinstance(layer, Dense)):
                     #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
@@ -1444,21 +1439,24 @@ class CustomModel():
         curr_acc = good_shots_eval / len(data_base)
         print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
     def SaveAllModels():
-        pass
+        l_p_d = {}
+        model_names = ""
+        for m in self.seqModels:
+            model_names += m.name + ", "
+        l_p_d["names"] = model_names
+        for m in self.seqModels:
+            m.SaveAllLayers(l_p_d)
+        np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
     def LoadAllModels():
         if data['Opt'] != GLOBAL_OPTIMIZER:
             raise Exception(f'Zly optimizer! Jest: {GLOBAL_OPTIMIZER}, powinno byc: {data['Opt']}')
-        print(data[self.name])
-        if len(data[self.name]) != len(self.layer_outputSizes):
-            raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
-        if (data[self.name] != self.layer_outputSizes).any():
-            raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
         if data['name'] != self.name:
             raise Exception(f'Zla nazwa! Jest: {self.name}, powinno byc: {data['name']}')
-           def SaveAllLayers(self, l_p_d = None):
-
+        for m in self.seqModels:
+            m.LoadAllLayers()
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         """Dummy function to be replaced by custom Train function"""
+        self.Compile(batch_size)
         pass
 #Sigmoid wiec wyjscia sa od [0,1]
 def Sigmoid(X):

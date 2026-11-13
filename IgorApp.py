@@ -18,7 +18,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 2
+PROJECT_NUMBER = 4
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -174,11 +174,11 @@ if PROJECT_NUMBER == 2:
     ]
 
     m2 = NeurNFN.Sequential('model', (28,28,1), lay)
-    m2.Train(dataTrain[:],epochs = 1, learning_rate = 0.01, batch_size=50, show_acc = True)
+    m2.Train(dataTrain[:100],epochs = 10, learning_rate = 0.01, batch_size=50, show_acc = True)
     
     m2.Evaluate(dataTest)
     for i in range(16):
-        tester_img = dataTrain[i][0]
+        tester_img = dataTest[i][0]
         tester_img = np.expand_dims(tester_img, axis=0)
         pred = m2.Forward(tester_img)
 
@@ -188,11 +188,11 @@ if PROJECT_NUMBER == 2:
             case 'CPU':
                 plt.imshow(tester_img[0],cmap = 'gray')
                 ax = plt.gca()
-                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred)) + 'real: ' + str(np.argmax(dataTrain[i][1])),fontsize=8,ha='center',transform=ax.transAxes)
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred)) + 'real: ' + str(np.argmax(dataTest[i][1])),fontsize=8,ha='center',transform=ax.transAxes)
             case 'GPU':
                 plt.imshow(tester_img.get()[0],cmap = 'gray')
                 ax = plt.gca()
-                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(dataTrain[i][1]).item()),fontsize=8,ha='center',transform=ax.transAxes)
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(dataTest[i][1]).item()),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 3:   
@@ -367,20 +367,51 @@ if PROJECT_NUMBER == 3:
                 plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 4:
-    inp = np.array([[[1,0,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,0,2,1,0],[0,0,0,1,1]],[[1,100,0,1,1],[1,0,1,1,1],[1,1,0,1,1],[1,200,2,1,0],[0,0,0,1,1]]])
-    inp = np.expand_dims(inp,axis=0)
-    inp = np.transpose(inp,axes=(0,2,3,1))
-    l = NeurNFN.Conv2D(1,2,0,1,'linear')
-    l.Compile((5,5,2))
-    l.kernels = np.array([[[[1,1],[0,0]],[[0,0],[1,5]]]])
-    l.biases = np.zeros(1,dtype=np.float32)
-    l.Forward(inp)[0,:,:,0]
-    out = np.array([[1,1,1,2],[3,0,0,0],[0,1,1,2],[-1,0,0,-2]])
-    out = np.expand_dims(out,axis=0)
-    out = np.expand_dims(out,axis=3)
-    l.delta = out
-    print(out[0,:,:,0])
-    for i in range(2):
-        print(l.kernels[0,:,:,i])
-    for i in range(2):
-        print(l.Backward()[0,:,:,i])
+    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
+    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
+    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
+    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+
+    train_images = train_images / 255
+    test_images = test_images / 255
+    train_images = np.expand_dims(train_images, axis=3)
+    test_images = np.expand_dims(test_images, axis=3)
+    
+    train_labels = utils.turn_int_into_one_hot(train_labels)
+    test_labels = utils.turn_int_into_one_hot(test_labels)
+    dataTest = []
+    dataTrain = []
+
+    for i in range(train_images.shape[0]):
+        dataline = []
+        dataline.append(train_images[i])
+        dataline.append(train_labels[i])
+        dataTrain.append(dataline)
+    for i in range(test_images.shape[0]):
+        dataline = []
+        dataline.append(test_images[i])
+        dataline.append(test_labels[i])
+        dataTest.append(dataline)
+
+
+    shape_before_flatten = (3,3,128)
+    layEn = [
+    NeurNFN.Conv2D(32,3,'same',2,'relu'),
+    NeurNFN.Conv2D(64,3,'same',2,'relu'),
+    NeurNFN.Conv2D(128,3,'same',2,'relu'),
+    NeurNFN.Flatten(),
+    NeurNFN.Dense(2,'linear'),
+    ]
+
+    layDe = [
+    NeurNFN.Dense(3*3*128,'linear'),
+    NeurNFN.Reshape((3,3,128)),
+    NeurNFN.Conv2D_Transpose(128,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu')
+    ]
+
+    encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
+    decoder = NeurNFN.Sequential('decoder', (2,), layDe)
+
+    ae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, decoder])
