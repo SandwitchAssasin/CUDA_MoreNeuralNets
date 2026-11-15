@@ -130,9 +130,9 @@ if PROJECT_NUMBER == 1:
     print('KETE', len(dataTrain))
     print(dataTrain)
 
-    random.shuffle(dataTrain)
+    #random.shuffle(dataTrain)
     m2 = NeurNFN.Sequential('model', 4, lay)
-    m2.Train(dataTrain,epochs = 10, learning_rate = 0.002, batch_size=50, show_acc=True)
+    m2.Train(dataTrain,epochs = 3, learning_rate = 0.002, batch_size=50, show_acc=True, shuffle=True)
 
 
     for d in dataTest:
@@ -167,7 +167,9 @@ if PROJECT_NUMBER == 2:
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D(30,3,'v',2,'relu'),
+    NeurNFN.Conv2D(30,3,'same',2,'relu'),
+    NeurNFN.Conv2D(30,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(30,3,'same',2,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(50,'relu'),
     NeurNFN.Dense(10,'softmax'),
@@ -367,6 +369,7 @@ if PROJECT_NUMBER == 3:
                 plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 4:
+    #Loading the MNIST
     train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
     train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
     test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
@@ -382,36 +385,141 @@ if PROJECT_NUMBER == 4:
     dataTest = []
     dataTrain = []
 
+    #NO LABELS!!!!!
     for i in range(train_images.shape[0]):
         dataline = []
         dataline.append(train_images[i])
-        dataline.append(train_labels[i])
         dataTrain.append(dataline)
     for i in range(test_images.shape[0]):
         dataline = []
         dataline.append(test_images[i])
-        dataline.append(test_labels[i])
         dataTest.append(dataline)
 
-
+    #Architecture
     shape_before_flatten = (3,3,128)
     layEn = [
     NeurNFN.Conv2D(32,3,'same',2,'relu'),
     NeurNFN.Conv2D(64,3,'same',2,'relu'),
-    NeurNFN.Conv2D(128,3,'same',2,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(2,'linear'),
     ]
 
     layDe = [
-    NeurNFN.Dense(3*3*128,'linear'),
-    NeurNFN.Reshape((3,3,128)),
-    NeurNFN.Conv2D_Transpose(128,3,'same',2,'relu'),
+    NeurNFN.Dense(7*7*64,'linear'),
+    NeurNFN.Reshape((7,7,64)),
     NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
     NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu')
     ]
 
     encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
-    decoder = NeurNFN.Sequential('decoder', (2,), layDe)
+    decoder = NeurNFN.Sequential('decoder', (2), layDe)
 
     ae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, decoder])
+
+    #Custom functions
+    def AE_Forward(self, inputs):
+        '''Inputs->outputs'''
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+        #For inputs that are vectors, we make them into matrices (n,1)
+        input_data = np.array(inputs)
+        if(len(input_data.shape) == 1) and not self.isConv:
+            input_data = np.expand_dims(input_data,axis=0)
+
+        x = input_data
+        x = self.M['encoder'].Forward(x)
+        x = self.M['decoder'].Forward(x)
+        return x
+    def AE_MakeDelta(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        print('FIRE', batch_inputs_matrix.shape)
+
+        predictions_batch = self.Forward(batch_inputs_matrix).copy()
+
+
+        
+        #SquaredError
+        
+        er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
+        
+
+
+        #Just a normal error, not a delta
+        self.error = np.sum((predictions_batch - batch_inputs_matrix)*(predictions_batch - batch_inputs_matrix))
+
+        return er_delta
+    def AE_Backward(self, batch):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        self.curr_batch = batch
+        
+        er_delta = self.MakeDelta()
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['decoder'].SetLastDelta(er_delta)
+        er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False)
+
+        self.M['encoder'].SetLastDelta(er_delta)
+        er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False)
+        delta_to_input_of_model = er_delta
+
+        return delta_to_input_of_model
+    def AE_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
+        '''Actual train function'''
+        self.Compile(batch_size)
+        self.batch_size = batch_size
+        for ep in range(0,epochs):
+            self.good_shots = 0
+            curr_acc = 0
+
+            cum_error = 0
+            batches = []
+            restOfDataB = len(data_base)
+            counter = 0
+            batch = []
+            batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
+            #if not self.isConv:
+            for data in data_base:
+                batch.append(data)
+                counter = counter + 1
+                restOfDataB = restOfDataB - 1
+                if counter >= self.batch_size or restOfDataB <= 0:
+                    counter = 0
+                    batches.append(batch.copy())
+                    batch = []
+            for batch in batches:
+                batch_count = batch_count + 1
+                for m in self.M.values():
+                    for i in range(0, m.size):
+                        m.layers[i].batch_size = len(batch)
+                self.Backward(batch)
+                for m in self.M.values():
+                    m.Learn(learning_rate)
+
+                cum_error = cum_error + self.error
+            learning_rate = learning_rate * (1 - decay_rate)
+            
+            cum_error = cum_error / len(data_base)
+            print('lr: ',learning_rate)
+
+    ae.Forward = types.MethodType(AE_Forward, ae)
+    ae.MakeDelta = types.MethodType(AE_MakeDelta, ae)
+    ae.Backward = types.MethodType(AE_Backward, ae)
+    ae.Train = types.MethodType(AE_Train, ae)
+
+    ae.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, decay_rate = 0)

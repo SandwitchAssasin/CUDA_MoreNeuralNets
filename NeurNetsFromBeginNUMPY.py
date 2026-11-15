@@ -14,6 +14,7 @@ elif HOW == "CPU":
     import scipy.sparse as cps
 import math
 import matplotlib.pyplot as plt
+import random
 
 #'SGD' 'ADAM'
 GLOBAL_OPTIMIZER = 'ADAM'
@@ -455,9 +456,13 @@ class Conv2D_Transpose:
         self.input_size = input_shape[0]
         self.a_zero = (self.input_size - self.kernel_size) % self.strides
         self.channels = input_shape[2]
-        self.output_size_1d = self.strides * (self.input_size - 1) + self.a_zero + self.kernel_size #Zwykly output size bez cropowania
-
-        self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
+        if self.padding != 'same':
+            self.output_size_1d = self.strides * (self.input_size - 1) + self.a_zero + self.kernel_size #Zwykly output size bez cropowania
+            self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
+        else:
+            self.output_size_1d = self.strides * self.input_size + 2*self.padNum #Zwykly output size bez cropowania
+            self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
+        print('LLL', self.output_size_1d)
 
         
         #Making kernels and biases
@@ -1059,10 +1064,11 @@ class Sequential:
     def MakeDelta(self):
         batch = self.curr_batch
         batch_inputs = []
-        batch_real_values = []
+        batch_real_values = [] 
         for data in batch:
             batch_inputs.append(data[0])
             batch_real_values.append(data[1])
+
 
         batch_inputs_matrix = np.array(batch_inputs)
         batch_real_values_matrix = np.array(batch_real_values)
@@ -1076,7 +1082,6 @@ class Sequential:
         
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
-        er_delta = er_delta
         '''
         
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
@@ -1091,7 +1096,9 @@ class Sequential:
             self.good_shots += np.sum(np.argmax(predictions_batch, axis = 1) == np.argmax(batch_real_values_matrix, axis = 1))
 
         return er_delta
-    def Backward(self, batch, show_acc = False):
+    def SetLastDelta(self, er_delta):
+        self.layers[self.size-1].SetLastDelta_Backward(er_delta)
+    def Backward(self, batch, show_acc = False, make_delta = True):
         '''Calculating deltas and error'''
 
         if(not self.isCompiled):
@@ -1100,12 +1107,11 @@ class Sequential:
         self.show_acc = show_acc
         self.curr_batch = batch
         
-        er_delta = self.MakeDelta()
-        
+        if make_delta:
+            er_delta = self.MakeDelta()
+            self.SetLastDelta(er_delta)
 
-        #Calculating deltas of layers----------------
         
-        self.layers[self.size-1].SetLastDelta_Backward(er_delta)
         for i in range(self.size-1, -1,-1):
             if i > 0:
                 self.layers[i-1].delta = self.layers[i].Backward()
@@ -1321,7 +1327,7 @@ class Sequential:
                               )
                 if layer.isTrainable == True:
                     layer.load_learnable_params(kr)
-    def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
+    def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0, shuffle = False):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
         '''Actual train function'''
@@ -1337,6 +1343,8 @@ class Sequential:
             counter = 0
             batch = []
             batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
             #if not self.isConv:
             for data in data_base:
                 batch.append(data)
@@ -1376,7 +1384,8 @@ class Sequential:
             print('Saved')
 
 class CustomModel():
-    """Is made out of smaller sequential models working together in non-sequential way"""
+    """Is made out of smaller sequential models working together in non-sequential way
+    You have to make own Forward, MakeDelta, Backward and Train"""
     def __init__(self, name, input_size, seq_models, batch_size = 1):
         self.input_size = input_size
         self.error = 0
@@ -1384,16 +1393,21 @@ class CustomModel():
         self.batch_size = batch_size    
         self.isConv = False
         self.name = name
-        self.seqModels = set(seq_models) #set
+        self.M = dict() #dict
+        for s in seq_models:
+            self.M[s.name] = s
     def Compile(self, batch_size):
-        for m in self.seqModels:
-            m.Compile()
+        self.isCompiled = True
+        for m in self.M.values():
+            m.Compile(batch_size)
     def Forward(self, inputs):
         """Dummy function to be replaced by custom Forward"""
         return inputs
     def MakeDelta(self):
         """Dummy function to be replaced by custom Backward (not to mistake with Backward):
         Here you make the loss"""
+        predictions_batch = 0
+        batch_real_values_matrix = 0
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
 
         #Just a normal error, not a delta
@@ -1438,21 +1452,17 @@ class CustomModel():
             good_shots_eval += np.sum(list_batch_out == outs)
         curr_acc = good_shots_eval / len(data_base)
         print('Result of evaluation: Acc: ' + str(np.round(curr_acc,4)))
-    def SaveAllModels():
+    def SaveAllModels(self):
         l_p_d = {}
         model_names = ""
-        for m in self.seqModels:
+        for m in self.M.values():
             model_names += m.name + ", "
         l_p_d["names"] = model_names
-        for m in self.seqModels:
+        for m in self.M.values():
             m.SaveAllLayers(l_p_d)
         np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
-    def LoadAllModels():
-        if data['Opt'] != GLOBAL_OPTIMIZER:
-            raise Exception(f'Zly optimizer! Jest: {GLOBAL_OPTIMIZER}, powinno byc: {data['Opt']}')
-        if data['name'] != self.name:
-            raise Exception(f'Zla nazwa! Jest: {self.name}, powinno byc: {data['name']}')
-        for m in self.seqModels:
+    def LoadAllModels(self):
+        for m in self.M.values():
             m.LoadAllLayers()
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         """Dummy function to be replaced by custom Train function"""
