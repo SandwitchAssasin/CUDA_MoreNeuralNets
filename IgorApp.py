@@ -398,8 +398,12 @@ if PROJECT_NUMBER == 4:
     #Architecture
     shape_before_flatten = (3,3,128)
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'relu'),
-    NeurNFN.Conv2D(64,3,'same',2,'relu'),
+    NeurNFN.Conv2D(32,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
     NeurNFN.Flatten(),
     NeurNFN.Dense(2,'linear'),
     ]
@@ -407,8 +411,13 @@ if PROJECT_NUMBER == 4:
     layDe = [
     NeurNFN.Dense(7*7*64,'linear'),
     NeurNFN.Reshape((7,7,64)),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu')
+    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(1,3,'same',1,'linear'),
     ]
 
     encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
@@ -438,7 +447,6 @@ if PROJECT_NUMBER == 4:
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-        print('FIRE', batch_inputs_matrix.shape)
 
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
 
@@ -514,12 +522,13 @@ if PROJECT_NUMBER == 4:
                 cum_error = cum_error + self.error
             learning_rate = learning_rate * (1 - decay_rate)
             
+            print(len(data_base))
             cum_error = cum_error / len(data_base)
-            print('lr: ',learning_rate)
+            print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
 
     ae.Forward = types.MethodType(AE_Forward, ae)
     ae.MakeDelta = types.MethodType(AE_MakeDelta, ae)
     ae.Backward = types.MethodType(AE_Backward, ae)
     ae.Train = types.MethodType(AE_Train, ae)
 
-    ae.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+    ae.Train(dataTrain[:1],epochs = 3000, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
