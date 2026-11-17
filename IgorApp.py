@@ -12,13 +12,14 @@ import utils
 import numpy as NUMPY
 import random 
 import types
+from matplotlib.offsetbox import AnnotationBbox, OffsetImage 
 
 if HOW == "GPU":
     print(np.cuda.runtime.getDeviceCount())
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 5
+PROJECT_NUMBER = 4
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -417,7 +418,7 @@ if PROJECT_NUMBER == 4:
     NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(1,3,'same',1,'linear'),
+    NeurNFN.Conv2D_Transpose(1,3,'same',1,'sigmoid'),
     ]
 
     encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
@@ -427,6 +428,7 @@ if PROJECT_NUMBER == 4:
 
     #Custom functions
     def AE_Forward(self, inputs):
+        #print(inputs)
         '''Inputs->outputs'''
         if(not self.isCompiled):
             raise Exception('Compile the model before using it!')
@@ -434,7 +436,6 @@ if PROJECT_NUMBER == 4:
         input_data = np.array(inputs)
         if(len(input_data.shape) == 1) and not self.isConv:
             input_data = np.expand_dims(input_data,axis=0)
-
         x = input_data
         x = self.M['encoder'].Forward(x)
         x = self.M['decoder'].Forward(x)
@@ -480,6 +481,7 @@ if PROJECT_NUMBER == 4:
 
         self.M['encoder'].SetLastDelta(er_delta)
         er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False)
+        #print(er_delta)
         delta_to_input_of_model = er_delta
 
         return delta_to_input_of_model
@@ -531,7 +533,32 @@ if PROJECT_NUMBER == 4:
     ae.Backward = types.MethodType(AE_Backward, ae)
     ae.Train = types.MethodType(AE_Train, ae)
 
-    ae.Train(dataTrain[:1],epochs = 3000, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+    ae.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+
+    
+    fig, ax = plt.subplots()
+    x_l = np.linspace(-3, 3, 10)
+    y_l = np.linspace(-3, 3, 10)
+    for xi in x_l:
+        for yi in y_l:
+            ar = np.array([xi, yi])
+            ar = np.expand_dims(ar, axis=0)
+            out = ae.M['decoder'].Forward(ar)
+            out = out[0]
+            #out = (out + 1) / 2 #Konwersja [-1, 1] -> [0, 1]
+            out = out[:,:,0]
+            out = np.stack([out, out, out], axis=2)
+
+            imagebox = OffsetImage(out, zoom=1.0)
+            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
+            ax.add_artist(ab)
+    
+    ax.set_xlim(-3,3)
+    ax.set_ylim(-3,3)
+    
+    #plt.subplot(1,2,1)
+
+    plt.show()
 if PROJECT_NUMBER == 5:
     #Loading the MNIST
     train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
@@ -728,4 +755,30 @@ if PROJECT_NUMBER == 5:
     vae.Backward = types.MethodType(VAE_Backward, vae)
     vae.Train = types.MethodType(VAE_Train, vae)
 
-    vae.Train(dataTrain[:1],epochs = 3000, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+    vae.Train(dataTrain[:10],epochs = 20, learning_rate = 0.001, batch_size=64, decay_rate = 0)
+
+    #Evaluate
+    fig, ax = plt.subplots()
+    x_l = np.linspace(-3, 3, 10)
+    y_l = np.linspace(-3, 3, 10)
+
+
+    for xi in x_l:
+        for yi in y_l:
+            ar = np.array([xi, yi])
+            out = vae.M['decoder'].Forward(ar)
+            out = out[0]
+            out = out / np.max(np.abs(out))
+            print(np.min(out))
+            out = (out + 1) / 2 #Konwersja [-3, 3] -> [0, 1]
+            print(out)
+            out = out[:,:,0]
+            out = np.stack([out, out, out], axis=2)
+
+            imagebox = OffsetImage(out, zoom=1.0)
+            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
+            ax.add_artist(ab)
+
+    ax.set_xlim(-3,3)
+    ax.set_ylim(-3,3)
+    plt.show()
