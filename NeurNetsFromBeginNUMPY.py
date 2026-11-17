@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 #True/False
 LOAD = False
 SAVE = True
@@ -571,7 +571,12 @@ class Conv2D_Transpose:
                 kernels = np.reshape(self.kernels, newshape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
         self.rem_inputs = inputs.copy()
         #input = (b_size, i, i, c)
-        mod_inputs = np.reshape(inputs, shape=(self.batch_size * self.input_size * self.input_size, self.channels))
+        match HOW:
+            case 'CPU':
+                mod_inputs = np.reshape(inputs, shape=(self.batch_size * self.input_size * self.input_size, self.channels))
+            case 'GPU':
+                #To samo, ale shape->newshape w reshape
+                mod_inputs = np.reshape(inputs, newshape=(self.batch_size * self.input_size * self.input_size, self.channels))
         #kernels = (self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size)
         mod_kernels = np.transpose(self.kernels, (1,0,2,3))
         #(c, n_of_k, k, k)

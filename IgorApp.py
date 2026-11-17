@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 
 if HOW == "GPU":
     import cupy as np
@@ -19,7 +19,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 4
+PROJECT_NUMBER = 5
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -400,11 +400,7 @@ if PROJECT_NUMBER == 4:
     shape_before_flatten = (3,3,128)
     layEn = [
     NeurNFN.Conv2D(32,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
     NeurNFN.Conv2D(64,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
     NeurNFN.Flatten(),
     NeurNFN.Dense(2,'linear'),
     ]
@@ -413,11 +409,7 @@ if PROJECT_NUMBER == 4:
     NeurNFN.Dense(7*7*64,'linear'),
     NeurNFN.Reshape((7,7,64)),
     NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
     NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
     NeurNFN.Conv2D_Transpose(1,3,'same',1,'sigmoid'),
     ]
 
@@ -589,12 +581,8 @@ if PROJECT_NUMBER == 5:
     #Architecture
     shape_before_flatten = (3,3,128)
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(64,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',2,'relu'),
+    NeurNFN.Conv2D(128,3,'same',2,'relu'),
     NeurNFN.Flatten(),
     ]
 
@@ -603,20 +591,16 @@ if PROJECT_NUMBER == 5:
     layLogVars = [NeurNFN.Dense(2,'linear'),]
 
     layDe = [
-    NeurNFN.Dense(7*7*64,'linear'),
-    NeurNFN.Reshape((7,7,64)),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(1,3,'same',1,'linear'),
+    NeurNFN.Dense(7*7*128,'linear'),
+    NeurNFN.Reshape((7,7,128)),
+    NeurNFN.Conv2D_Transpose(128,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(1,3,'same',1,'sigmoid'),
     ]
 
     encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
-    means = NeurNFN.Sequential('means', (7*7*64), layMeans)
-    logVars = NeurNFN.Sequential('logVars', (7*7*64), layLogVars)
+    means = NeurNFN.Sequential('means', (7*7*128), layMeans)
+    logVars = NeurNFN.Sequential('logVars', (7*7*128), layLogVars)
     decoder = NeurNFN.Sequential('decoder', (2), layDe)
 
     vae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, means, logVars, decoder])
@@ -661,8 +645,8 @@ if PROJECT_NUMBER == 5:
 
         
         #SquaredError
-        beta_const = 500
-        
+        beta_const = 1
+        #print(2*(predictions_batch - batch_inputs_matrix))
         er_delta = beta_const * 2*(predictions_batch - batch_inputs_matrix) #output delta
         
 
@@ -685,25 +669,25 @@ if PROJECT_NUMBER == 5:
         #Calculating deltas of layers----------------
         
         self.M['decoder'].SetLastDelta(er_delta)
-        er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False)
+        er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False).copy()
 
         means_delta = er_delta
         sigmas_delta = er_delta * self.rem_epsilons
-        logVars_delta = sigmas_delta * 0.5 * self.remSigmas
+        logVars_delta = sigmas_delta * 0.5 * (self.remSigmas - 1)
 
         kl_delta_means = self.remMeans.copy()
         kl_delta_log_vars = -0.5 + 0.5*np.exp(self.remLogVars)
 
-        self.M['means'].SetLastDelta(means_delta + kl_delta_means)
-        self.M['logVars'].SetLastDelta(logVars_delta + kl_delta_log_vars)
+        self.M['means'].SetLastDelta(means_delta + kl_delta_means / 2)
+        self.M['logVars'].SetLastDelta(logVars_delta + kl_delta_log_vars / 2)
         means_delta = self.M['means'].Backward(self.curr_batch, make_delta = False)
         logVars_delta = self.M['logVars'].Backward(self.curr_batch, make_delta = False)
 
-        er_delta = means_delta + logVars_delta
+        er_delta = (means_delta + logVars_delta).copy()
 
 
         self.M['encoder'].SetLastDelta(er_delta)
-        er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False)
+        er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False).copy()
         delta_to_input_of_model = er_delta
 
         return delta_to_input_of_model
@@ -755,30 +739,44 @@ if PROJECT_NUMBER == 5:
     vae.Backward = types.MethodType(VAE_Backward, vae)
     vae.Train = types.MethodType(VAE_Train, vae)
 
-    vae.Train(dataTrain[:10],epochs = 20, learning_rate = 0.001, batch_size=64, decay_rate = 0)
+    vae.Train(dataTrain[:],epochs = 10, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
 
     #Evaluate
     fig, ax = plt.subplots()
-    x_l = np.linspace(-3, 3, 10)
-    y_l = np.linspace(-3, 3, 10)
-
+    size_l = -20
+    size_r = 20
+    x_l = np.linspace(size_l, size_r, 10)
+    y_l = np.linspace(size_l, size_r, 10)
+    #x_l = [1,2,3,4,5]
+    #y_l = [1,2,3,4,5]
 
     for xi in x_l:
         for yi in y_l:
-            ar = np.array([xi, yi])
-            out = vae.M['decoder'].Forward(ar)
+            #print(xi, yi)
+            ar = dataTrain[np.random.randint(0, 10).get()][0]
+            print('S',ar.shape)
+            ar = np.expand_dims(ar, axis=0)
+            ar = vae.M['encoder'].Forward(ar)
+            m = vae.M['means'].Forward(ar)[0]
+            lv = vae.M['logVars'].Forward(ar)[0]
+            
+            print(m, lv)
+            s = np.random.normal(loc = m, scale = np.sqrt(np.exp(lv)), size = 2)
+            out = vae.M['decoder'].Forward(s)
             out = out[0]
             out = out / np.max(np.abs(out))
-            print(np.min(out))
-            out = (out + 1) / 2 #Konwersja [-3, 3] -> [0, 1]
-            print(out)
+            #print(np.min(out))
+            #print(out)
             out = out[:,:,0]
             out = np.stack([out, out, out], axis=2)
-
-            imagebox = OffsetImage(out, zoom=1.0)
+            
+            #print(out.shape)
+            imagebox = OffsetImage(out.get(), zoom=1.0)
             ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
             ax.add_artist(ab)
 
-    ax.set_xlim(-3,3)
-    ax.set_ylim(-3,3)
+    #ax.set_xlim(-3,3)
+    #ax.set_ylim(-3,3)
+    ax.set_xlim(size_l,size_r)
+    ax.set_ylim(size_l,size_r)
     plt.show()
