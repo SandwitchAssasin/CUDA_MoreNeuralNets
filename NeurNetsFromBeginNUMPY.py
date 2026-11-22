@@ -475,7 +475,14 @@ class Conv2D_Transpose:
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
         for i in range(self.input_size):
             for j in range(self.input_size):
-                part_ar = ar[i:self.kernel_size*self.strides+i: self.strides,j:self.kernel_size*self.strides+j: self.strides]
+                nad_i = i * self.strides
+                nad_j = j * self.strides
+                if self.kernel_size*self.strides+nad_i > self.output_size_1d:
+                    continue
+                if self.kernel_size*self.strides+nad_j > self.output_size_1d:
+                    continue
+                part_ar = ar[nad_i:self.kernel_size*self.strides+nad_i: self.strides,nad_j:self.kernel_size*self.strides+nad_j: self.strides]
+                print('kawa',part_ar.shape)
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
 
@@ -501,7 +508,7 @@ class Conv2D_Transpose:
                         m = ki*self.kernel_size + kj
                         prev_el = prev_mask_col_to_im[m,i*self.input_size+j]
                         #Dodano self.strides mnozenie z i i j
-                        mask_col_to_im[m, i+ki, j+kj] = prev_el
+                        mask_col_to_im[m, i*self.strides+ki, j*self.strides+kj] = prev_el
 
         self.mask_col_to_im = mask_col_to_im
         #Dawanie danych col2im - delta_im_to_col

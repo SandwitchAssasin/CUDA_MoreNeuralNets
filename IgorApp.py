@@ -19,7 +19,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 3
+PROJECT_NUMBER = 4
 if PROJECT_NUMBER == -1:
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
     ar = ar /10
