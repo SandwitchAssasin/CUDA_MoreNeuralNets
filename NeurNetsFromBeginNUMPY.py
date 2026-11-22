@@ -1,8 +1,9 @@
 #CPU/GPU
 HOW = "CPU"
 #True/False
+LOAD_ONLY_SEQ = False
 LOAD = False
-SAVE = True
+SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
 
@@ -1060,7 +1061,7 @@ class Sequential:
             elif len(l.output_size) == 3:
                 self.layer_outputSizes.append(l.output_size)
         self.isCompiled = True
-        if LOAD:
+        if LOAD_ONLY_SEQ:
             self.LoadAllLayers()
     def Forward(self, inputs):
         '''Inputs->outputs'''
@@ -1188,6 +1189,7 @@ class Sequential:
             #l_p_d['name'] = self.name
         name_d = {} #Zlicza ile razy dany typ warstwy wystapil
         l_p_d[self.name] = self.layer_outputSizes
+        print('TEWI ' + self.name)
         for layer in self.layers:
             if layer.isTrainable == True:
                 kr = layer.learnable_params()
@@ -1246,14 +1248,12 @@ class Sequential:
         if czy_do_pliku:
             np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
 
-    def LoadAllLayers(self):
+    def LoadAllLayers(self, fatherName = None):
         with np.load(FILE_TO_SAVE + '.npz') as data:
             #data - slownik
+            print(data.keys)
+            print('MATA', self.name)
             name_d = {} #Zlicza ile razy dany typ warstwy wystapil
-            if len(data[self.name]) != len(self.layer_outputSizes):
-                raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
-            if (data[self.name] != self.layer_outputSizes).any():
-                raise Exception(f'Zla architektura! Jest: {self.layer_outputSizes}, powinno byc: {data[self.name]}')
             for layer in self.layers:
                 if(isinstance(layer, Dense)):
                     #kr = (name, self.weights, self.biases, self.t, self.m_t_weights, self.m_t_biases, self.v_t_weights, self.v_t_biases)
@@ -1395,7 +1395,7 @@ class Sequential:
                 self.layers[i].isTraining = False
             if isinstance(self.layers[i], Conv2D_Transpose):
                 self.layers[i].isTraining = False
-        if SAVE:
+        if SAVE_SEQ:
             self.SaveAllLayers()
             print('Saved')
 
@@ -1416,6 +1416,8 @@ class CustomModel():
         self.isCompiled = True
         for m in self.M.values():
             m.Compile(batch_size)
+        if LOAD:
+            self.LoadAllModels()
     def Forward(self, inputs):
         """Dummy function to be replaced by custom Forward"""
         return inputs
@@ -1479,7 +1481,8 @@ class CustomModel():
         np.savez_compressed(FILE_TO_SAVE + '.npz',**l_p_d)
     def LoadAllModels(self):
         for m in self.M.values():
-            m.LoadAllLayers()
+            print('TEMAT: ' + m.name)
+            m.LoadAllLayers(self.name)
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         """Dummy function to be replaced by custom Train function"""
         self.Compile(batch_size)
