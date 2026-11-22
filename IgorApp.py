@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 
 if HOW == "GPU":
     import cupy as np
@@ -19,7 +19,17 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NUMBER = 5
+PROJECT_NUMBER = 3
+if PROJECT_NUMBER == -1:
+    ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
+    ar = ar /10
+    ar = np.expand_dims(ar, axis=2)
+    ar = np.expand_dims(ar, axis=0)
+    c = NeurNFN.Conv2D_Transpose(1,3,'same',2)
+    c.Compile((4,4,1))
+    c.batch_size = 1
+    f = c.Forward(ar)
+    print(f)
 
 if PROJECT_NUMBER == 0:
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -168,16 +178,13 @@ if PROJECT_NUMBER == 2:
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D(30,3,'same',2,'relu'),
-    NeurNFN.Conv2D(30,3,'same',2,'relu'),
     NeurNFN.Conv2D_Transpose(30,3,'same',2,'relu'),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(50,'relu'),
-    NeurNFN.Dense(10,'softmax'),
+    NeurNFN.Dense(10,'sigmoid', is_frozen=True),
     ]
 
     m2 = NeurNFN.Sequential('model', (28,28,1), lay)
-    m2.Train(dataTrain[:100],epochs = 10, learning_rate = 0.01, batch_size=50, show_acc = True)
+    m2.Train(dataTrain[:1],epochs = 100, learning_rate = 0.01, batch_size=50, show_acc = True)
     
     m2.Evaluate(dataTest)
     for i in range(16):
@@ -304,10 +311,10 @@ if PROJECT_NUMBER == 3:
     '''
     
     lay = [
-        NeurNFN.Conv2D(10,3,'v',1,'relu'),
+        NeurNFN.Conv2D_Transpose(10,3,'v',2,'relu'),
         NeurNFN.Flatten(),
 
-        NeurNFN.Dense(10,'softmax', is_frozen=True)
+        NeurNFN.Dense(10,'sigmoid', is_frozen=True)
     ]
     def MakeDelta_new(self):
         batch = self.curr_batch
@@ -322,11 +329,8 @@ if PROJECT_NUMBER == 3:
 
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
         
-        #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
-        if(self.layers[-1].activation != 'softmax'):
-            raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
 
-        er_delta = predictions_batch - batch_real_values_matrix #Error delta
+        er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta
 
         #Just a normal error, not a delta
         self.error = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
@@ -339,20 +343,20 @@ if PROJECT_NUMBER == 3:
     print('JK', train[0][0].shape)
     m2 = NeurNFN.Sequential('model', (32,32,3), lay)
     m2.MakeDelta = types.MethodType(MakeDelta_new, m2)
-    m2.Train(train[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
+    m2.Train(train[:1],epochs = 1200, learning_rate = 0.0007, batch_size=64, show_acc = True, decay_rate = 0)
     m2.Evaluate(test)
     
     plt.figure(figsize=(11,9))
     match HOW:
         case 'CPU':
-            for i in range(16):
-                r = random.randint(0,8000)
-                pred = m2.Forward(np.expand_dims(dataTest_in[r],axis=0))
-                real = dataTest_out[r]
+            for i in range(2):
+                r = random.randint(0,0)
+                pred = m2.Forward(np.expand_dims(dataTrain_in[r],axis=0))
+                real = dataTrain_out[r]
 
                 plt.subplot(4,4,i+1)
          
-                plt.imshow(dataTest_in[r])
+                plt.imshow(dataTrain_in[r])
                 ax = plt.gca()
                 ax.text(0.5,-0.15,'pred: ' + str(label_name[np.argmax(pred)]) + '\nreal: ' + str(label_name[np.argmax(real)]),fontsize=8,ha='center',transform=ax.transAxes)
                 plt.axis('off')
@@ -370,53 +374,101 @@ if PROJECT_NUMBER == 3:
                 plt.axis('off')
     plt.show()
 if PROJECT_NUMBER == 4:
-    #Loading the MNIST
-    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
-    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
-    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
-    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+    #label_name = {0:'airplane',1:'automobile',2:'bird',3:'cat',4:'deer',5:'dog',6:'frog',7:'horse',8:'ship',9:'truck'}
 
-    train_images = train_images / 255
-    test_images = test_images / 255
-    train_images = np.expand_dims(train_images, axis=3)
-    test_images = np.expand_dims(test_images, axis=3)
+    diction_1 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
+    data_1 = np.array(diction_1[b'data'])
+    labels_1 = np.array(diction_1[b'labels'])
+
+    diction_2 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_2')
+    data_2 = np.array(diction_2[b'data'])
+    labels_2 = np.array(diction_2[b'labels'])
+
+    diction_3 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_3')
+    data_3 = np.array(diction_3[b'data'])
+    labels_3 = np.array(diction_3[b'labels'])
+
+    diction_4 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_4')
+    data_4 = np.array(diction_4[b'data'])
+    labels_4 = np.array(diction_4[b'labels'])
+
+    diction_5 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_5')
+    data_5 = np.array(diction_5[b'data'])
+    labels_5 = np.array(diction_5[b'labels'])
+
+    diction_test = utils.unpickle('cifar-10-python/cifar-10-batches-py/test_batch')
+    data_test = np.array(diction_5[b'data'])
+    labels_test = np.array(diction_5[b'labels'])
+
+    labels_1_one_hot = utils.turn_int_into_one_hot(labels_1)
+    labels_2_one_hot = utils.turn_int_into_one_hot(labels_2)
+    labels_3_one_hot = utils.turn_int_into_one_hot(labels_3)
+    labels_4_one_hot = utils.turn_int_into_one_hot(labels_4)
+    labels_5_one_hot = utils.turn_int_into_one_hot(labels_5)
+
+    dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
+    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot)).astype('float32')
+
+    match HOW:
+        case 'GPU':
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+        case 'CPU':
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,32,32))
+    dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
+    dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
+
+    dataTest_in = data_test
+    dataTest_out = utils.turn_int_into_one_hot(labels_test)
+
+    match HOW:
+        case 'GPU':
+            dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,1024))
+            dataTest_in = np.reshape(dataTest_in,newshape=(10000,3,32,32))
+        case 'CPU':
+            dataTest_in = np.reshape(dataTest_in,shape=(10000,3,1024))
+            dataTest_in = np.reshape(dataTest_in,shape=(10000,3,32,32))
+    dataTest_in = np.transpose(dataTest_in,axes=(0,2,3,1))
+    dataTest_in = dataTest_in.astype(np.float32) / 255.0
+
+    train = []
+    test = []
     
-    train_labels = utils.turn_int_into_one_hot(train_labels)
-    test_labels = utils.turn_int_into_one_hot(test_labels)
-    dataTest = []
-    dataTrain = []
 
-    #NO LABELS!!!!!
-    for i in range(train_images.shape[0]):
+    for i in range(50000):
         dataline = []
-        dataline.append(train_images[i])
-        dataTrain.append(dataline)
-    for i in range(test_images.shape[0]):
+        dataline.append(dataTrain_in[i])
+        train.append(dataline)
+    for i in range(10000):
         dataline = []
-        dataline.append(test_images[i])
-        dataTest.append(dataline)
+        dataline.append(dataTest_in[i])
+        test.append(dataline)
 
     #Architecture
-    shape_before_flatten = (3,3,128)
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'linear'),
-    NeurNFN.Conv2D(64,3,'same',2,'linear'),
+    NeurNFN.Conv2D(32,3,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    #NeurNFN.Conv2D(64,3,'same',2,'relu'),
+    #NeurNFN.BatchNormalization(),
     NeurNFN.Flatten(),
     NeurNFN.Dense(2,'linear'),
     ]
 
     layDe = [
-    NeurNFN.Dense(7*7*64,'linear'),
-    NeurNFN.Reshape((7,7,64)),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
-    NeurNFN.Conv2D_Transpose(1,3,'same',1,'sigmoid'),
+    NeurNFN.Dense(16*16*64,'linear'),
+    NeurNFN.Reshape((16,16,64)),
+    #NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
+    #NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(3,3,'same',1,'sigmoid'),
     ]
 
-    encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
+    encoder = NeurNFN.Sequential('encoder', (32,32,3), layEn)
     decoder = NeurNFN.Sequential('decoder', (2), layDe)
 
-    ae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, decoder])
+    ae = NeurNFN.CustomModel('autoencoder',(32,32,3),[encoder, decoder])
 
     #Custom functions
     def AE_Forward(self, inputs):
@@ -428,6 +480,7 @@ if PROJECT_NUMBER == 4:
         input_data = np.array(inputs)
         if(len(input_data.shape) == 1) and not self.isConv:
             input_data = np.expand_dims(input_data,axis=0)
+        print(input_data.shape)
         x = input_data
         x = self.M['encoder'].Forward(x)
         x = self.M['decoder'].Forward(x)
@@ -440,19 +493,17 @@ if PROJECT_NUMBER == 4:
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
 
-
+        print('SUPA',predictions_batch.shape, batch_inputs_matrix.shape)
         
         #SquaredError
-        
         er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
         
-
+        #print(er_delta.shape)
 
         #Just a normal error, not a delta
-        self.error = np.sum((predictions_batch - batch_inputs_matrix)*(predictions_batch - batch_inputs_matrix))
+        self.error = np.sum((predictions_batch - batch_inputs_matrix)**2)
 
         return er_delta
     def AE_Backward(self, batch):
@@ -467,9 +518,11 @@ if PROJECT_NUMBER == 4:
         
 
         #Calculating deltas of layers----------------
-        
+        print('A',er_delta.shape)
         self.M['decoder'].SetLastDelta(er_delta)
         er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False)
+        print('EM', er_delta)
+
 
         self.M['encoder'].SetLastDelta(er_delta)
         er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False)
@@ -525,9 +578,9 @@ if PROJECT_NUMBER == 4:
     ae.Backward = types.MethodType(AE_Backward, ae)
     ae.Train = types.MethodType(AE_Train, ae)
 
-    ae.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+    ae.Train(train[:1],epochs = 400, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
 
-    
+    '''
     fig, ax = plt.subplots()
     x_l = np.linspace(-3, 3, 10)
     y_l = np.linspace(-3, 3, 10)
@@ -547,8 +600,22 @@ if PROJECT_NUMBER == 4:
     
     ax.set_xlim(-3,3)
     ax.set_ylim(-3,3)
-    
-    #plt.subplot(1,2,1)
+    '''
+    fig, axes = plt.subplots(1,2,figsize=(10,5))
+    print("{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}")
+
+    axes[0].imshow(train[0][0])
+    axes[0].set_title("real")
+    axes[0].axis('off')
+
+
+    axes[1].imshow(ae.Forward(train[0])[0])
+    axes[1].set_title("pred")
+    axes[1].axis('off')
+
+    print(np.min(ae.Forward(train[0])[0]), ae.Forward(train[0])[0].shape)
+
+    plt.tight_layout()
 
     plt.show()
 if PROJECT_NUMBER == 5:
@@ -780,3 +847,164 @@ if PROJECT_NUMBER == 5:
     ax.set_xlim(size_l,size_r)
     ax.set_ylim(size_l,size_r)
     plt.show()
+if PROJECT_NUMBER == 6:
+    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
+    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
+    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
+    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+
+    train_images = train_images / 255
+    test_images = test_images / 255
+    train_images = np.expand_dims(train_images, axis=3)
+    test_images = np.expand_dims(test_images, axis=3)
+    
+    train_labels = utils.turn_int_into_one_hot(train_labels)
+    test_labels = utils.turn_int_into_one_hot(test_labels)
+    dataTest = []
+    dataTrain = []
+
+    for i in range(train_images.shape[0]):
+        dataline = []
+        dataline.append(train_images[i])
+        dataline.append(train_labels[i])
+        dataTrain.append(dataline)
+    for i in range(test_images.shape[0]):
+        dataline = []
+        dataline.append(test_images[i])
+        dataline.append(test_labels[i])
+        dataTest.append(dataline)
+    
+
+    layEn = [
+    NeurNFN.Conv2D_Transpose(30,3,'same',2,'relu'),
+
+    ]
+
+    layDe = [
+    NeurNFN.Flatten(),
+    NeurNFN.Dense(50,'relu'),
+    NeurNFN.Dense(10,'sigmoid'),
+    ]
+
+    encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
+    decoder = NeurNFN.Sequential('decoder', (56,56,30), layDe)
+
+    ae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, decoder])
+
+    #Custom functions
+    def AE_Forward(self, inputs):
+        #print(inputs)
+        '''Inputs->outputs'''
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+        #For inputs that are vectors, we make them into matrices (n,1)
+        input_data = np.array(inputs)
+        if(len(input_data.shape) == 1) and not self.isConv:
+            input_data = np.expand_dims(input_data,axis=0)
+        x = input_data
+        x = self.M['encoder'].Forward(x)
+        x = self.M['decoder'].Forward(x)
+        return x
+    def AE_MakeDelta(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+
+        for data in batch:
+            batch_inputs.append(data[0])
+            batch_real_values.append(data[1])
+        batch_inputs_matrix = np.array(batch_inputs)
+        batch_real_values_matrix = np.array(batch_real_values)
+
+        predictions_batch = self.Forward(batch_inputs_matrix).copy()
+
+
+        
+        #SquaredError
+        er_delta = 2*(predictions_batch - batch_real_values_matrix) #output delta
+        
+
+
+        #Just a normal error, not a delta
+        self.error = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
+
+        return er_delta
+    def AE_Backward(self, batch):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        self.curr_batch = batch
+
+
+        er_delta = self.MakeDelta()
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['decoder'].SetLastDelta(er_delta)
+        er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False)
+
+        self.M['encoder'].SetLastDelta(er_delta)
+        er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False)
+        #print(er_delta)
+        delta_to_input_of_model = er_delta
+
+        return delta_to_input_of_model
+    def AE_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
+        '''Actual train function'''
+        self.Compile(batch_size)
+        self.batch_size = batch_size
+        for ep in range(0,epochs):
+            self.good_shots = 0
+            curr_acc = 0
+
+            cum_error = 0
+            batches = []
+            restOfDataB = len(data_base)
+            counter = 0
+            batch = []
+            batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
+            #if not self.isConv:
+            for data in data_base:
+                batch.append(data)
+                counter = counter + 1
+                restOfDataB = restOfDataB - 1
+                if counter >= self.batch_size or restOfDataB <= 0:
+                    counter = 0
+                    batches.append(batch.copy())
+                    batch = []
+            for batch in batches:
+                batch_count = batch_count + 1
+                for m in self.M.values():
+                    for i in range(0, m.size):
+                        m.layers[i].batch_size = len(batch)
+                self.Backward(batch)
+                for m in self.M.values():
+                    m.Learn(learning_rate)
+
+                cum_error = cum_error + self.error
+            learning_rate = learning_rate * (1 - decay_rate)
+            
+            print(len(data_base))
+            cum_error = cum_error / len(data_base)
+            print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
+
+    ae.Forward = types.MethodType(AE_Forward, ae)
+    ae.MakeDelta = types.MethodType(AE_MakeDelta, ae)
+    ae.Backward = types.MethodType(AE_Backward, ae)
+    ae.Train = types.MethodType(AE_Train, ae)
+
+    ae.Train(dataTrain[:10],epochs = 30, learning_rate = 0.0007, batch_size=64, decay_rate = 0)
+
+    for i in range(11):
+        print(np.argmax(dataTrain[i][1]))
+        ti = dataTrain[i][0]
+        ti = np.expand_dims(ti, axis=0)
+        pred = ae.Forward(ti)
+        print(np.argmax(pred))

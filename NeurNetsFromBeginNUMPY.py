@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 #True/False
 LOAD = False
 SAVE = True
@@ -79,6 +79,7 @@ class Dense:
             case 'linear':
                 self.Y = self.S.copy()
             case 'sigmoid':
+                #print(self.S)
                 self.Y = Sigmoid(self.S)
             case 'relu':
                 self.Y = ReLU(self.S)
@@ -499,6 +500,7 @@ class Conv2D_Transpose:
                     for kj in range(self.kernel_size):
                         m = ki*self.kernel_size + kj
                         prev_el = prev_mask_col_to_im[m,i*self.input_size+j]
+                        #Dodano self.strides mnozenie z i i j
                         mask_col_to_im[m, i+ki, j+kj] = prev_el
 
         self.mask_col_to_im = mask_col_to_im
@@ -582,6 +584,7 @@ class Conv2D_Transpose:
         #(c, n_of_k, k, k)
         mod_kernels = mod_kernels.reshape(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size)
         output = mod_inputs @ mod_kernels #(B * i^2, n_of_k * k^2)
+        print(output.shape)
         output = output.reshape(self.batch_size, self.input_size*self.input_size, self.num_of_kernels, self.kernel_size * self.kernel_size)
         output = output.transpose(0,2,3,1) #(B, n_of_k, k^2, i^2)
 
@@ -977,6 +980,7 @@ class Flatten:
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
+        print('VVVV',self.input_shape)
         next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         return next_delta
 class Reshape:
@@ -993,19 +997,19 @@ class Reshape:
     def Forward(self, inputs):
         self.batch_size = inputs.shape[0]
         self.remInputs = inputs
-        if isinstance(self.shape, int):
-            self.outputs = np.reshape(inputs,(self.batch_size,self.shape),order='C')
-        elif len(self.shape) == 3:
-            self.outputs = np.reshape(inputs,(self.batch_size,self.shape[0],self.shape[1],self.shape[2]),order='C')
+        self.outputs = np.reshape(inputs, (self.batch_size, *self.shape))
         self.S = self.outputs
+        print(self.outputs.shape)
         return self.outputs
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
-        if isinstance(self.input_shape, int):
-            next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape),order='C')
-        elif len(self.input_shape) == 3:
+        #print('TUTAJ',self.delta.shape)
+        if len(self.delta.shape) == 2:
             next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
+        elif len(self.delta.shape) == 4:
+            next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape),order='C')
+        #print(next_delta.shape)
         return next_delta
 class Sequential:
     def __init__(self, name, input_size, layers, batch_size = 1):
@@ -1080,21 +1084,21 @@ class Sequential:
 
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
 
-        '''
+        
         #Error---------------------------------------
         
         #SquaredError
         
         er_delta = 2*(predictions_batch - batch_real_values_matrix) #Error delta is (output_size, batch_size)
         
-        '''
         
+        '''
         #Categorical cross-entropy WITH SOFTMAX ON LAST LAYER
         if(self.layers[-1].activation != 'softmax'):
             raise Exception('You are using cat. cross-entropy with no softmax on the last layer. USE SOFTMAX PLEASE')
 
         er_delta = predictions_batch - batch_real_values_matrix #Error delta
-
+        '''
         #Just a normal error, not a delta
         self.error = np.sum((predictions_batch - batch_real_values_matrix)*(predictions_batch - batch_real_values_matrix))
         if self.show_acc:
@@ -1476,12 +1480,11 @@ class CustomModel():
 #Sigmoid wiec wyjscia sa od [0,1]
 def Sigmoid(X):
     shap = X.shape
-    lX = X.flatten()
     match HOW:
         case "GPU":
-            S = 1/(1+np.exp(-lX, dtype=np.float32))
+            S = 1/(1+np.exp(-X, dtype=np.float32))
         case "CPU":
-            S = 1/(1+np.exp(-lX))
+            S = 1/(1+np.exp(-X, dtype=np.float32))
     S = S.reshape(shap)
     return S
 def SigmoidDer(X):
@@ -1507,8 +1510,12 @@ def Softmax(X):
     
     S = np.zeros(shape=X.shape, dtype=np.float32)
     dims = X.shape
+    print('LOKI',np.max(X))
     z = np.exp(X, dtype = np.float32)
     eps = 0.0000001
-    z_ = np.sum(z,axis=1)
+    if len(z.shape) == 2:
+        z_ = np.sum(z,axis=1)
+    else:
+        z_ = np.sum(z,axis=(1,2,3))
     S = (z.T/(z_ + eps)).T #Simply dividing each batch by its z_[i]
     return S 
