@@ -15,22 +15,34 @@ import random
 import types
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage 
 
+FILE_TO_SAVE = "Model1c"
+
 if HOW == "GPU":
     print(np.cuda.runtime.getDeviceCount())
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'VAE on MNIST'
+PROJECT_NAME = 'AE on CIFAR'
+
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
     ar = ar /10
     ar = np.expand_dims(ar, axis=2)
     ar = np.expand_dims(ar, axis=0)
+
+    ar2 = np.array([[-1,2,1,3],[-1,2,0,0],[-9,-4,-1,-5],[4,3,1,4]])
+    ar2 = ar2 /10
+    ar2 = np.expand_dims(ar2, axis=2)
+    ar2 = np.expand_dims(ar2, axis=0)
+
     c = NeurNFN.Conv2D_Transpose(1,3,'same',2)
     c.Compile((4,4,1))
     c.batch_size = 1
     f = c.Forward(ar)
-    print(f)
+    f2 = c.Forward(ar2)
+    print(f[0,:,:,0])
+    print('---------------------------------')
+    print(f2[0,:,:,0])
 
 if PROJECT_NAME == 'MLP on dot map':
     databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
@@ -179,17 +191,18 @@ if PROJECT_NAME == 'CNN on MNIST':
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D_Transpose(30,3,'same',2,'relu'),
+    NeurNFN.Conv2D(30,3,'same',2,'relu'),
     NeurNFN.Flatten(),
-    NeurNFN.Dense(10,'sigmoid', is_frozen=True),
+    NeurNFN.Dense(10,'softmax', is_frozen=True),
     ]
 
     m2 = NeurNFN.Sequential('model', (28,28,1), lay)
-    m2.Train(dataTrain[:1],epochs = 100, learning_rate = 0.01, batch_size=50, show_acc = True)
+    m2.Train(dataTrain[:17],epochs = 100, learning_rate = 0.01, batch_size=50, show_acc = True)
     
-    m2.Evaluate(dataTest)
+    #m2.Evaluate(dataTest)
+    
     for i in range(16):
-        tester_img = dataTest[i][0]
+        tester_img = dataTrain[i][0]
         tester_img = np.expand_dims(tester_img, axis=0)
         pred = m2.Forward(tester_img)
 
@@ -199,13 +212,14 @@ if PROJECT_NAME == 'CNN on MNIST':
             case 'CPU':
                 plt.imshow(tester_img[0],cmap = 'gray')
                 ax = plt.gca()
-                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred)) + 'real: ' + str(np.argmax(dataTest[i][1])),fontsize=8,ha='center',transform=ax.transAxes)
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred)) + 'real: ' + str(np.argmax(dataTrain[i][1])),fontsize=8,ha='center',transform=ax.transAxes)
             case 'GPU':
                 plt.imshow(tester_img.get()[0],cmap = 'gray')
                 ax = plt.gca()
-                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(dataTest[i][1]).item()),fontsize=8,ha='center',transform=ax.transAxes)
+                ax.text(0.5,-0.1,'pred: ' + str(np.argmax(pred).item()) + 'real: ' + str(np.argmax(dataTrain[i][1]).item()),fontsize=8,ha='center',transform=ax.transAxes)
         plt.axis('off')
     plt.show()
+    
 if PROJECT_NAME == 'CNN on CIFAR':   
     label_name = {0:'airplane',1:'automobile',2:'bird',3:'cat',4:'deer',5:'dog',6:'frog',7:'horse',8:'ship',9:'truck'}
 
@@ -448,22 +462,26 @@ if PROJECT_NAME == 'AE on CIFAR':
 
     #Architecture
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'relu'),
+    NeurNFN.Conv2D(32,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    #NeurNFN.Conv2D(64,3,'same',2,'relu'),
-    #NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
     NeurNFN.Flatten(),
     NeurNFN.Dense(2,'linear'),
     ]
 
     layDe = [
-    NeurNFN.Dense(16*16*64,'linear'),
-    NeurNFN.Reshape((16,16,64)),
-    #NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
-    #NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu'),
+    NeurNFN.Dense(8*8*64,'linear'),
+    NeurNFN.Reshape((8,8,64)),
+    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D(3,3,'same',1,'sigmoid'),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(3,3,'same',1,'sigmoid'),
     ]
 
     encoder = NeurNFN.Sequential('encoder', (32,32,3), layEn)
@@ -481,9 +499,10 @@ if PROJECT_NAME == 'AE on CIFAR':
         input_data = np.array(inputs)
         if(len(input_data.shape) == 1) and not self.isConv:
             input_data = np.expand_dims(input_data,axis=0)
-        print(input_data.shape)
         x = input_data
         x = self.M['encoder'].Forward(x)
+        print('----------------------------')
+        print(x)
         x = self.M['decoder'].Forward(x)
         return x
     def AE_MakeDelta(self):
@@ -496,7 +515,6 @@ if PROJECT_NAME == 'AE on CIFAR':
         batch_inputs_matrix = np.array(batch_inputs)
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
 
-        print('SUPA',predictions_batch.shape, batch_inputs_matrix.shape)
         
         #SquaredError
         er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
@@ -509,6 +527,7 @@ if PROJECT_NAME == 'AE on CIFAR':
         return er_delta
     def AE_Backward(self, batch):
         '''Calculating deltas and error'''
+        #Rozne liczby po encoderze, ale decoder stara sie wyposrodkowac wszystkie obrazy
 
         if(not self.isCompiled):
             raise Exception('Compile the model before using it!')
@@ -516,13 +535,10 @@ if PROJECT_NAME == 'AE on CIFAR':
         self.curr_batch = batch
         
         er_delta = self.MakeDelta()
-        
 
         #Calculating deltas of layers----------------
-        print('A',er_delta.shape)
         self.M['decoder'].SetLastDelta(er_delta)
         er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False)
-        print('EM', er_delta)
 
 
         self.M['encoder'].SetLastDelta(er_delta)
@@ -573,50 +589,44 @@ if PROJECT_NAME == 'AE on CIFAR':
             print(len(data_base))
             cum_error = cum_error / len(data_base)
             print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
-            if SAVE:
-                self.SaveAllModels()
-                print('Saved')
+        #OBOWIAZKOWO TUTAJ TRZEBA
+        self.StopTraining()
+        if SAVE:
+            self.SaveAllModels()
+            print('Saved')
 
     ae.Forward = types.MethodType(AE_Forward, ae)
     ae.MakeDelta = types.MethodType(AE_MakeDelta, ae)
     ae.Backward = types.MethodType(AE_Backward, ae)
     ae.Train = types.MethodType(AE_Train, ae)
 
-    ae.Train(train[:1],epochs = 400, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
+    ae.Train(train[:1],epochs = 1300, learning_rate = 0.001, batch_size=64, decay_rate = 0)
 
-    '''
-    fig, ax = plt.subplots()
-    x_l = np.linspace(-3, 3, 10)
-    y_l = np.linspace(-3, 3, 10)
-    for xi in x_l:
-        for yi in y_l:
-            ar = np.array([xi, yi])
-            ar = np.expand_dims(ar, axis=0)
-            out = ae.M['decoder'].Forward(ar)
-            out = out[0]
-            #out = (out + 1) / 2 #Konwersja [-1, 1] -> [0, 1]
-            out = out[:,:,0]
-            out = np.stack([out, out, out], axis=2)
 
-            imagebox = OffsetImage(out, zoom=1.0)
-            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
-            ax.add_artist(ab)
-    
-    ax.set_xlim(-3,3)
-    ax.set_ylim(-3,3)
-    '''
-    fig, axes = plt.subplots(1,2,figsize=(10,5))
+    fig, axes = plt.subplots(2,2,figsize=(5,5))
     print("{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}")
+    a1 = ae.M['encoder'].Forward(np.expand_dims(train[0][0],axis=0))
+    #a2 = ae.M['encoder'].Forward(np.expand_dims(train[1][0],axis=0))
 
-    axes[0].imshow(train[0][0])
-    axes[0].set_title("real")
-    axes[0].axis('off')
+    axes[0,0].imshow(train[0][0])
+    axes[0,0].set_title("real")
+    axes[0,0].axis('off')
 
 
-    axes[1].imshow(ae.Forward(train[0])[0])
-    axes[1].set_title("pred")
-    axes[1].axis('off')
+    axes[0,1].imshow(ae.M['decoder'].Forward(a1)[0])
+    axes[0,1].set_title("pred")
+    axes[0,1].axis('off')
 
+    '''
+    axes[1,0].imshow(train[1][0])
+    axes[1,0].set_title("real")
+    axes[1,0].axis('off')
+
+
+    axes[1,1].imshow(ae.M['decoder'].Forward(a2)[0])
+    axes[1,1].set_title("pred")
+    axes[1,1].axis('off')
+    '''
     print(np.min(ae.Forward(train[0])[0]), ae.Forward(train[0])[0].shape)
 
     plt.tight_layout()

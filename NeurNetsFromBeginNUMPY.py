@@ -225,7 +225,7 @@ class Conv2D:
                     for kj in range(self.kernel_size):
                         m = ki*self.kernel_size + kj
                         prev_el = prev_mask_col_to_im[m,i*self.output_size_1d+j]
-                        mask_col_to_im[m, i+ki, j+kj] = prev_el
+                        mask_col_to_im[m, i*self.strides+ki, j*self.strides+kj] = prev_el
 
         self.mask_col_to_im = mask_col_to_im
         #Dawanie danych col2im - delta_im_to_col
@@ -483,7 +483,6 @@ class Conv2D_Transpose:
                 if self.kernel_size*self.strides+nad_j > self.output_size_1d:
                     continue
                 part_ar = ar[nad_i:self.kernel_size*self.strides+nad_i: self.strides,nad_j:self.kernel_size*self.strides+nad_j: self.strides]
-                print('kawa',part_ar.shape)
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
 
@@ -845,6 +844,7 @@ class BatchNormalization:
             self.v_t_biases = kr[9]
     def Forward(self, inputs):
         self.remInputs = inputs
+        print('TUTAJ', self.isTraining)
         if self.isTraining:
 
             self.means = inputs.mean(axis=0) #(size)
@@ -1003,6 +1003,7 @@ class Reshape:
         print('alala',self.input_shape,self.output_size)
         self.S = None
     def Forward(self, inputs):
+        #print('TTTTTTOTO ', inputs.shape)
         self.batch_size = inputs.shape[0]
         self.remInputs = inputs
         self.outputs = np.reshape(inputs, (self.batch_size, *self.shape))
@@ -1343,6 +1344,14 @@ class Sequential:
                               )
                 if layer.isTrainable == True:
                     layer.load_learnable_params(kr)
+    def StopTraining(self):
+        for i in range(0, self.size):
+            if isinstance(self.layers[i], BatchNormalization):
+                self.layers[i].isTraining = False
+            if isinstance(self.layers[i], Conv2D):
+                self.layers[i].isTraining = False
+            if isinstance(self.layers[i], Conv2D_Transpose):
+                self.layers[i].isTraining = False
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0, shuffle = False):
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
@@ -1388,13 +1397,7 @@ class Sequential:
                 print('Epoch nr. ' + str(ep) + ' Acc: ' + str(np.round(curr_acc,4)) + ' Error: ' + str(np.round(cum_error,4)))
             print('lr: ',learning_rate)
         #Training ends
-        for i in range(0, self.size):
-            if isinstance(self.layers[i], BatchNormalization):
-                self.layers[i].isTraining = False
-            if isinstance(self.layers[i], Conv2D):
-                self.layers[i].isTraining = False
-            if isinstance(self.layers[i], Conv2D_Transpose):
-                self.layers[i].isTraining = False
+        self.StopTraining()
         if SAVE_SEQ:
             self.SaveAllLayers()
             print('Saved')
@@ -1483,6 +1486,9 @@ class CustomModel():
         for m in self.M.values():
             print('TEMAT: ' + m.name)
             m.LoadAllLayers(self.name)
+    def StopTraining(self):
+        for m in self.M.values():
+            m.StopTraining()
     def Train(self, data_base, epochs, learning_rate, batch_size = 1, show_acc = False, decay_rate = 0):
         """Dummy function to be replaced by custom Train function"""
         self.Compile(batch_size)
