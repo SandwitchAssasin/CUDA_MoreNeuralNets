@@ -482,7 +482,7 @@ class Conv2D_Transpose:
                     continue
                 if self.kernel_size*self.strides+nad_j > self.output_size_1d:
                     continue
-                part_ar = ar[nad_i:self.kernel_size*self.strides+nad_i: self.strides,nad_j:self.kernel_size*self.strides+nad_j: self.strides]
+                part_ar = ar[nad_i:self.kernel_size+nad_i,nad_j:self.kernel_size+nad_j]
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
 

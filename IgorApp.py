@@ -462,10 +462,10 @@ if PROJECT_NAME == 'AE on CIFAR':
 
     #Architecture
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'linear'),
+    NeurNFN.Conv2D(16,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(64,3,'same',2,'linear'),
+    NeurNFN.Conv2D(32,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(),
     NeurNFN.Flatten(),
@@ -475,10 +475,10 @@ if PROJECT_NAME == 'AE on CIFAR':
     layDe = [
     NeurNFN.Dense(8*8*64,'linear'),
     NeurNFN.Reshape((8,8,64)),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
+    NeurNFN.Conv2D_Transpose(16,3,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.LeakyReLU_L(),
     NeurNFN.Conv2D_Transpose(3,3,'same',1,'sigmoid'),
@@ -600,13 +600,13 @@ if PROJECT_NAME == 'AE on CIFAR':
     ae.Backward = types.MethodType(AE_Backward, ae)
     ae.Train = types.MethodType(AE_Train, ae)
 
-    ae.Train(train[:1],epochs = 1300, learning_rate = 0.001, batch_size=64, decay_rate = 0)
+    ae.Train(train[:2],epochs = 1000, learning_rate = 0.001, batch_size=64, decay_rate = 0)
 
 
     fig, axes = plt.subplots(2,2,figsize=(5,5))
     print("{{{{{{{{{{{{{{{}}}}}}}}}}}}}}}")
     a1 = ae.M['encoder'].Forward(np.expand_dims(train[0][0],axis=0))
-    #a2 = ae.M['encoder'].Forward(np.expand_dims(train[1][0],axis=0))
+    a2 = ae.M['encoder'].Forward(np.expand_dims(train[1][0],axis=0))
 
     axes[0,0].imshow(train[0][0])
     axes[0,0].set_title("real")
@@ -617,7 +617,7 @@ if PROJECT_NAME == 'AE on CIFAR':
     axes[0,1].set_title("pred")
     axes[0,1].axis('off')
 
-    '''
+    
     axes[1,0].imshow(train[1][0])
     axes[1,0].set_title("real")
     axes[1,0].axis('off')
@@ -626,7 +626,7 @@ if PROJECT_NAME == 'AE on CIFAR':
     axes[1,1].imshow(ae.M['decoder'].Forward(a2)[0])
     axes[1,1].set_title("pred")
     axes[1,1].axis('off')
-    '''
+    
     print(np.min(ae.Forward(train[0])[0]), ae.Forward(train[0])[0].shape)
 
     plt.tight_layout()
