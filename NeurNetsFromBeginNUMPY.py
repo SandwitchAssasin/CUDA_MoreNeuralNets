@@ -1,8 +1,8 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 #True/False
 LOAD_ONLY_SEQ = False
-LOAD = False
+LOAD = True
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
@@ -80,7 +80,6 @@ class Dense:
             case 'linear':
                 self.Y = self.S.copy()
             case 'sigmoid':
-                #print(self.S)
                 self.Y = Sigmoid(self.S)
             case 'relu':
                 self.Y = ReLU(self.S)
@@ -454,7 +453,6 @@ class Conv2D_Transpose:
             self.padNum = math.floor(self.kernel_size / 2)
         else:
             self.padNum = 0
-        print(input_shape)
         self.input_size = input_shape[0]
         self.a_zero = (self.input_size - self.kernel_size) % self.strides
         self.channels = input_shape[2]
@@ -464,7 +462,6 @@ class Conv2D_Transpose:
         else:
             self.output_size_1d = self.strides * self.input_size + 2*self.padNum #Zwykly output size bez cropowania
             self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
-        print('LLL', self.output_size_1d)
 
         
         #Making kernels and biases
@@ -591,7 +588,7 @@ class Conv2D_Transpose:
         #(c, n_of_k, k, k)
         mod_kernels = mod_kernels.reshape(self.channels, self.num_of_kernels * self.kernel_size * self.kernel_size)
         output = mod_inputs @ mod_kernels #(B * i^2, n_of_k * k^2)
-        print(output.shape)
+
         output = output.reshape(self.batch_size, self.input_size*self.input_size, self.num_of_kernels, self.kernel_size * self.kernel_size)
         output = output.transpose(0,2,3,1) #(B, n_of_k, k^2, i^2)
 
@@ -844,7 +841,6 @@ class BatchNormalization:
             self.v_t_biases = kr[9]
     def Forward(self, inputs):
         self.remInputs = inputs
-        print('TUTAJ', self.isTraining)
         if self.isTraining:
 
             self.means = inputs.mean(axis=0) #(size)
@@ -988,7 +984,6 @@ class Flatten:
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
-        print('VVVV',self.input_shape)
         next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         return next_delta
 class Reshape:
@@ -1000,25 +995,20 @@ class Reshape:
         self.size = input_size
         self.input_shape = self.size
         self.output_size = self.shape
-        print('alala',self.input_shape,self.output_size)
         self.S = None
     def Forward(self, inputs):
-        #print('TTTTTTOTO ', inputs.shape)
         self.batch_size = inputs.shape[0]
         self.remInputs = inputs
         self.outputs = np.reshape(inputs, (self.batch_size, *self.shape))
         self.S = self.outputs
-        print(self.outputs.shape)
         return self.outputs
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
-        #print('TUTAJ',self.delta.shape)
         if len(self.delta.shape) == 2:
             next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape[0],self.input_shape[1],self.input_shape[2]),order='C')
         elif len(self.delta.shape) == 4:
             next_delta = np.reshape(self.delta,(self.batch_size,self.input_shape),order='C')
-        #print(next_delta.shape)
         return next_delta
 class Sequential:
     def __init__(self, name, input_size, layers, batch_size = 1):
@@ -1190,7 +1180,6 @@ class Sequential:
             #l_p_d['name'] = self.name
         name_d = {} #Zlicza ile razy dany typ warstwy wystapil
         l_p_d[self.name] = self.layer_outputSizes
-        print('TEWI ' + self.name)
         for layer in self.layers:
             if layer.isTrainable == True:
                 kr = layer.learnable_params()
@@ -1252,8 +1241,6 @@ class Sequential:
     def LoadAllLayers(self, fatherName = None):
         with np.load(FILE_TO_SAVE + '.npz') as data:
             #data - slownik
-            print(data.keys)
-            print('MATA', self.name)
             name_d = {} #Zlicza ile razy dany typ warstwy wystapil
             for layer in self.layers:
                 if(isinstance(layer, Dense)):
@@ -1526,7 +1513,6 @@ def Softmax(X):
     
     S = np.zeros(shape=X.shape, dtype=np.float32)
     dims = X.shape
-    print('LOKI',np.max(X))
     z = np.exp(X, dtype = np.float32)
     eps = 0.0000001
     if len(z.shape) == 2:

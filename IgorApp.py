@@ -1,18 +1,19 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 SAVE = True
 
 if HOW == "GPU":
     import cupy as np
+    import numpy as NUMPY
 elif HOW == "CPU":
     import numpy as np
 import math
 import matplotlib.pyplot as plt
 import NeurNetsFromBeginNUMPY as NeurNFN
 import utils
-import numpy as NUMPY
 import random 
 import types
+from PIL import Image
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage 
 
 FILE_TO_SAVE = "Model1c"
@@ -22,7 +23,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'AE on CIFAR'
+PROJECT_NAME = 'VAE on MNIST'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -515,7 +516,7 @@ if PROJECT_NAME == 'AE on CIFAR':
         batch_inputs_matrix = np.array(batch_inputs)
         predictions_batch = self.Forward(batch_inputs_matrix).copy()
 
-        
+
         #SquaredError
         er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
         
@@ -640,12 +641,9 @@ if PROJECT_NAME == 'VAE on MNIST':
     test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
 
     train_images = train_images / 255
-    test_images = test_images / 255
+    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=0)
     train_images = np.expand_dims(train_images, axis=3)
-    test_images = np.expand_dims(test_images, axis=3)
     
-    train_labels = utils.turn_int_into_one_hot(train_labels)
-    test_labels = utils.turn_int_into_one_hot(test_labels)
     dataTest = []
     dataTrain = []
 
@@ -654,14 +652,10 @@ if PROJECT_NAME == 'VAE on MNIST':
         dataline = []
         dataline.append(train_images[i])
         dataTrain.append(dataline)
-    for i in range(test_images.shape[0]):
-        dataline = []
-        dataline.append(test_images[i])
-        dataTest.append(dataline)
 
     #Architecture
-    shape_before_flatten = (3,3,128)
     layEn = [
+    NeurNFN.Conv2D(32,3,'same',2,'relu'),
     NeurNFN.Conv2D(64,3,'same',2,'relu'),
     NeurNFN.Conv2D(128,3,'same',2,'relu'),
     NeurNFN.Flatten(),
@@ -672,19 +666,20 @@ if PROJECT_NAME == 'VAE on MNIST':
     layLogVars = [NeurNFN.Dense(2,'linear'),]
 
     layDe = [
-    NeurNFN.Dense(7*7*128,'linear'),
-    NeurNFN.Reshape((7,7,128)),
+    NeurNFN.Dense(4*4*128,'linear'),
+    NeurNFN.Reshape((4,4,128)),
     NeurNFN.Conv2D_Transpose(128,3,'same',2,'relu'),
     NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
-    NeurNFN.Conv2D_Transpose(1,3,'same',1,'sigmoid'),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu'),
+    NeurNFN.Conv2D(1,3,'same',1,'sigmoid'),
     ]
 
-    encoder = NeurNFN.Sequential('encoder', (28,28,1), layEn)
-    means = NeurNFN.Sequential('means', (7*7*128), layMeans)
-    logVars = NeurNFN.Sequential('logVars', (7*7*128), layLogVars)
+    encoder = NeurNFN.Sequential('encoder', (32,32,1), layEn)
+    means = NeurNFN.Sequential('means', (4*4*128), layMeans)
+    logVars = NeurNFN.Sequential('logVars', (4*4*128), layLogVars)
     decoder = NeurNFN.Sequential('decoder', (2), layDe)
 
-    vae = NeurNFN.CustomModel('autoencoder',(28,28,1),[encoder, means, logVars, decoder])
+    vae = NeurNFN.CustomModel('vae',(32,32,1),[encoder, means, logVars, decoder])
 
     #Custom functions
     def VAE_Forward(self, inputs):
@@ -700,17 +695,19 @@ if PROJECT_NAME == 'VAE on MNIST':
         x = self.M['encoder'].Forward(x)
         means = self.M['means'].Forward(x)
         logVars = self.M['logVars'].Forward(x)
+
         self.remMeans = means.copy()
         self.remLogVars = logVars.copy()
-
         #sample
-        epsilons = np.random.normal(size = means.shape) #Normal distribution
+        epsilons = np.random.normal(size=means.shape) #Normal distribution
         self.rem_epsilons = epsilons.copy()
         sigmas = np.exp(logVars * 0.5) #Real sd-s
         self.remSigmas = sigmas.copy()
         z = means + sigmas * epsilons
 
         x = self.M['decoder'].Forward(z)
+
+        self.kl_error += -0.5*np.sum(1 + logVars - means ** 2 - np.exp(logVars))
         return x
     def VAE_MakeDelta(self):
         batch = self.curr_batch
@@ -726,9 +723,8 @@ if PROJECT_NAME == 'VAE on MNIST':
 
         
         #SquaredError
-        beta_const = 1
         #print(2*(predictions_batch - batch_inputs_matrix))
-        er_delta = beta_const * 2*(predictions_batch - batch_inputs_matrix) #output delta
+        er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
         
 
 
@@ -754,13 +750,15 @@ if PROJECT_NAME == 'VAE on MNIST':
 
         means_delta = er_delta
         sigmas_delta = er_delta * self.rem_epsilons
-        logVars_delta = sigmas_delta * 0.5 * (self.remSigmas - 1)
+        logVars_delta = sigmas_delta * 0.5 * self.remSigmas
 
         kl_delta_means = self.remMeans.copy()
-        kl_delta_log_vars = -0.5 + 0.5*np.exp(self.remLogVars)
+        kl_delta_log_vars = -0.5 + (self.remSigmas ** 3)
 
-        self.M['means'].SetLastDelta(means_delta + kl_delta_means / 2)
-        self.M['logVars'].SetLastDelta(logVars_delta + kl_delta_log_vars / 2)
+        beta = 500
+
+        self.M['means'].SetLastDelta(beta*means_delta + kl_delta_means)
+        self.M['logVars'].SetLastDelta(beta*logVars_delta + kl_delta_log_vars)
         means_delta = self.M['means'].Backward(self.curr_batch, make_delta = False)
         logVars_delta = self.M['logVars'].Backward(self.curr_batch, make_delta = False)
 
@@ -776,12 +774,14 @@ if PROJECT_NAME == 'VAE on MNIST':
         #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
         #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
         '''Actual train function'''
+        
         self.Compile(batch_size)
         self.batch_size = batch_size
         for ep in range(0,epochs):
             self.good_shots = 0
             curr_acc = 0
 
+            self.kl_error = 0
             cum_error = 0
             batches = []
             restOfDataB = len(data_base)
@@ -813,46 +813,46 @@ if PROJECT_NAME == 'VAE on MNIST':
             
             print(len(data_base))
             cum_error = cum_error / len(data_base)
-            print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)))
-
+            self.kl_error = self.kl_error / len(data_base)
+            print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)) + ' Kl: ' + str(np.round(self.kl_error,4)))
+                    #OBOWIAZKOWO TUTAJ TRZEBA
+        self.StopTraining()
+        if SAVE:
+            self.SaveAllModels()
+            print('Saved')
     vae.Forward = types.MethodType(VAE_Forward, vae)
     vae.MakeDelta = types.MethodType(VAE_MakeDelta, vae)
     vae.Backward = types.MethodType(VAE_Backward, vae)
     vae.Train = types.MethodType(VAE_Train, vae)
 
-    vae.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
+    vae.Compile(batch_size=64)
+    vae.StopTraining()
+    #vae.Train(dataTrain[:],epochs = 3, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
 
     #Evaluate
+    #manifold
+    '''
     fig, ax = plt.subplots()
-    size_l = -20
-    size_r = 20
-    x_l = np.linspace(size_l, size_r, 10)
-    y_l = np.linspace(size_l, size_r, 10)
+    size_l = -6.5
+    size_r = 6.5
+    x_l = np.linspace(size_l, size_r, 12)
+    y_l = np.linspace(size_l, size_r, 12)
     #x_l = [1,2,3,4,5]
     #y_l = [1,2,3,4,5]
-
     for xi in x_l:
         for yi in y_l:
             #print(xi, yi)
-            ar = dataTrain[np.random.randint(0, 10).get()][0]
-            print('S',ar.shape)
+            ar = np.array([xi, yi])
             ar = np.expand_dims(ar, axis=0)
-            ar = vae.M['encoder'].Forward(ar)
-            m = vae.M['means'].Forward(ar)[0]
-            lv = vae.M['logVars'].Forward(ar)[0]
-            
-            print(m, lv)
-            s = np.random.normal(loc = m, scale = np.sqrt(np.exp(lv)), size = 2)
-            out = vae.M['decoder'].Forward(s)
+            out = vae.M['decoder'].Forward(ar)
             out = out[0]
-            out = out / np.max(np.abs(out))
             #print(np.min(out))
             #print(out)
             out = out[:,:,0]
             out = np.stack([out, out, out], axis=2)
             
             #print(out.shape)
-            imagebox = OffsetImage(out.get(), zoom=1.0)
+            imagebox = OffsetImage(out.get(), zoom=1)
             ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
             ax.add_artist(ab)
 
@@ -861,3 +861,36 @@ if PROJECT_NAME == 'VAE on MNIST':
     ax.set_xlim(size_l,size_r)
     ax.set_ylim(size_l,size_r)
     plt.show()
+    '''
+    #random samples
+    '''
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        im = vae.M['decoder'].Forward(e).get()
+        im = im[0,:,:,0]
+        print(im.shape)
+        im = (im * 255).clip(0,255).astype('uint8')
+        nazwa = 'los_probka_' + str(i) + '.png'
+        Image.fromarray(im).save(nazwa)
+    '''
+    #morphing
+    '''
+    points = []
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        points.append(e)
+
+
+    for i in range(9):
+        prevp = points[i]
+        nextp = points[i+1]
+        for x in range(7):
+            perc = x / 7
+            curr_p = prevp + (nextp - prevp) * perc
+            im = vae.M['decoder'].Forward(curr_p).get()
+            im = im[0,:,:,0]
+            print(im.shape)
+            im = (im * 255).clip(0,255).astype('uint8')
+            nazwa = 'morph_' + str(i) + '_' + str(x) + '.png'
+            Image.fromarray(im).save(nazwa)
+    '''
