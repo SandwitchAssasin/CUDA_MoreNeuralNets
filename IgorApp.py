@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 SAVE = True
 
 if HOW == "GPU":
@@ -23,7 +23,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'VAE on MNIST'
+PROJECT_NAME = 'CNN on CIFAR'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -327,7 +327,7 @@ if PROJECT_NAME == 'CNN on CIFAR':
     '''
     
     lay = [
-        NeurNFN.Conv2D_Transpose(30,3,'v',2,'relu'),
+        NeurNFN.Conv2D(30,3,'v',2,'relu'),
         NeurNFN.Flatten(),
 
         NeurNFN.Dense(10,'sigmoid', is_frozen=False)
@@ -825,13 +825,13 @@ if PROJECT_NAME == 'VAE on MNIST':
     vae.Backward = types.MethodType(VAE_Backward, vae)
     vae.Train = types.MethodType(VAE_Train, vae)
 
-    vae.Compile(batch_size=64)
-    vae.StopTraining()
-    #vae.Train(dataTrain[:],epochs = 3, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
+    #vae.Compile(batch_size=64)
+    #vae.StopTraining()
+    vae.Train(dataTrain[:3],epochs = 300, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
 
     #Evaluate
     #manifold
-    '''
+    
     fig, ax = plt.subplots()
     size_l = -6.5
     size_r = 6.5
@@ -852,7 +852,10 @@ if PROJECT_NAME == 'VAE on MNIST':
             out = np.stack([out, out, out], axis=2)
             
             #print(out.shape)
-            imagebox = OffsetImage(out.get(), zoom=1)
+            if HOW == 'GPU':
+                imagebox = OffsetImage(out.get(), zoom=1)
+            elif HOW == 'CPU':
+                imagebox = OffsetImage(out, zoom=1)
             ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
             ax.add_artist(ab)
 
@@ -861,7 +864,282 @@ if PROJECT_NAME == 'VAE on MNIST':
     ax.set_xlim(size_l,size_r)
     ax.set_ylim(size_l,size_r)
     plt.show()
+    
+    #random samples
     '''
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        im = vae.M['decoder'].Forward(e).get()
+        im = im[0,:,:,0]
+        print(im.shape)
+        im = (im * 255).clip(0,255).astype('uint8')
+        nazwa = 'los_probka_' + str(i) + '.png'
+        Image.fromarray(im).save(nazwa)
+    '''
+    #morphing
+    '''
+    points = []
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        points.append(e)
+
+
+    for i in range(9):
+        prevp = points[i]
+        nextp = points[i+1]
+        for x in range(7):
+            perc = x / 7
+            curr_p = prevp + (nextp - prevp) * perc
+            im = vae.M['decoder'].Forward(curr_p).get()
+            im = im[0,:,:,0]
+            print(im.shape)
+            im = (im * 255).clip(0,255).astype('uint8')
+            nazwa = 'morph_' + str(i) + '_' + str(x) + '.png'
+            Image.fromarray(im).save(nazwa)
+    '''
+if PROJECT_NAME == 'GAN on MNIST':
+    #Loading the MNIST
+    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
+    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
+    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
+    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+
+    train_images = train_images / 255
+    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=0)
+    train_images = np.expand_dims(train_images, axis=3)
+    
+    dataTest = []
+    dataTrain = []
+
+    #NO LABELS!!!!!
+    for i in range(train_images.shape[0]):
+        dataline = []
+        dataline.append(train_images[i])
+        dataTrain.append(dataline)
+
+    #Architecture
+    layDisc = [
+    NeurNFN.Conv2D(32,3,'same',2,'linear', use_bias = False),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(64,3,'same',2,'linear', use_bias = False),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(128,3,'same',2,'linear', use_bias = False),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(1,4,'valid',2,'linear', use_bias = False),
+    NeurNFN.Flatten(),
+    ]
+
+    layGen = [
+    NeurNFN.Reshape((1,1,100)),
+    NeurNFN.Conv2D_Transpose(256,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.LeakyReLU_L(),
+    NeurNFN.Conv2D(1,3,'same',1,'sigmoid'),
+    ]
+
+    encoder = NeurNFN.Sequential('encoder', (32,32,1), layEn)
+    means = NeurNFN.Sequential('means', (4*4*128), layMeans)
+    logVars = NeurNFN.Sequential('logVars', (4*4*128), layLogVars)
+    decoder = NeurNFN.Sequential('decoder', (2), layDe)
+
+    vae = NeurNFN.CustomModel('vae',(32,32,1),[encoder, means, logVars, decoder])
+
+    #Custom functions
+    def VAE_Forward(self, inputs):
+        '''Inputs->outputs'''
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+        #For inputs that are vectors, we make them into matrices (n,1)
+        input_data = np.array(inputs)
+        if(len(input_data.shape) == 1) and not self.isConv:
+            input_data = np.expand_dims(input_data,axis=0)
+
+        x = input_data
+        x = self.M['encoder'].Forward(x)
+        means = self.M['means'].Forward(x)
+        logVars = self.M['logVars'].Forward(x)
+
+        self.remMeans = means.copy()
+        self.remLogVars = logVars.copy()
+        #sample
+        epsilons = np.random.normal(size=means.shape) #Normal distribution
+        self.rem_epsilons = epsilons.copy()
+        sigmas = np.exp(logVars * 0.5) #Real sd-s
+        self.remSigmas = sigmas.copy()
+        z = means + sigmas * epsilons
+
+        x = self.M['decoder'].Forward(z)
+
+        self.kl_error += -0.5*np.sum(1 + logVars - means ** 2 - np.exp(logVars))
+        return x
+    def VAE_MakeDelta(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+
+        predictions_batch = self.Forward(batch_inputs_matrix).copy()
+
+
+        
+        #SquaredError
+        #print(2*(predictions_batch - batch_inputs_matrix))
+        er_delta = 2*(predictions_batch - batch_inputs_matrix) #output delta
+        
+
+
+        #Just a normal error, not a delta
+        self.error = np.sum((predictions_batch - batch_inputs_matrix)*(predictions_batch - batch_inputs_matrix))
+
+        return er_delta
+    def VAE_Backward(self, batch):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        self.curr_batch = batch
+        
+        er_delta = self.MakeDelta()
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['decoder'].SetLastDelta(er_delta)
+        er_delta = self.M['decoder'].Backward(self.curr_batch, make_delta = False).copy()
+
+        means_delta = er_delta
+        sigmas_delta = er_delta * self.rem_epsilons
+        logVars_delta = sigmas_delta * 0.5 * self.remSigmas
+
+        kl_delta_means = self.remMeans.copy()
+        kl_delta_log_vars = -0.5 + (self.remSigmas ** 3)
+
+        beta = 500
+
+        self.M['means'].SetLastDelta(beta*means_delta + kl_delta_means)
+        self.M['logVars'].SetLastDelta(beta*logVars_delta + kl_delta_log_vars)
+        means_delta = self.M['means'].Backward(self.curr_batch, make_delta = False)
+        logVars_delta = self.M['logVars'].Backward(self.curr_batch, make_delta = False)
+
+        er_delta = (means_delta + logVars_delta).copy()
+
+
+        self.M['encoder'].SetLastDelta(er_delta)
+        er_delta = self.M['encoder'].Backward(self.curr_batch, make_delta = False).copy()
+        delta_to_input_of_model = er_delta
+
+        return delta_to_input_of_model
+    def VAE_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
+        '''Actual train function'''
+        
+        self.Compile(batch_size)
+        self.batch_size = batch_size
+        for ep in range(0,epochs):
+            self.good_shots = 0
+            curr_acc = 0
+
+            self.kl_error = 0
+            cum_error = 0
+            batches = []
+            restOfDataB = len(data_base)
+            counter = 0
+            batch = []
+            batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
+            #if not self.isConv:
+            for data in data_base:
+                batch.append(data)
+                counter = counter + 1
+                restOfDataB = restOfDataB - 1
+                if counter >= self.batch_size or restOfDataB <= 0:
+                    counter = 0
+                    batches.append(batch.copy())
+                    batch = []
+            for batch in batches:
+                batch_count = batch_count + 1
+                for m in self.M.values():
+                    for i in range(0, m.size):
+                        m.layers[i].batch_size = len(batch)
+                self.Backward(batch)
+                for m in self.M.values():
+                    m.Learn(learning_rate)
+
+                cum_error = cum_error + self.error
+            learning_rate = learning_rate * (1 - decay_rate)
+            
+            print(len(data_base))
+            cum_error = cum_error / len(data_base)
+            self.kl_error = self.kl_error / len(data_base)
+            print('Epoch nr. ' + str(ep) + ' Error: ' + str(np.round(cum_error,4)) + ' Kl: ' + str(np.round(self.kl_error,4)))
+                    #OBOWIAZKOWO TUTAJ TRZEBA
+        self.StopTraining()
+        if SAVE:
+            self.SaveAllModels()
+            print('Saved')
+    vae.Forward = types.MethodType(VAE_Forward, vae)
+    vae.MakeDelta = types.MethodType(VAE_MakeDelta, vae)
+    vae.Backward = types.MethodType(VAE_Backward, vae)
+    vae.Train = types.MethodType(VAE_Train, vae)
+
+    #vae.Compile(batch_size=64)
+    #vae.StopTraining()
+    vae.Train(dataTrain[:3],epochs = 300, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
+
+    #Evaluate
+    #manifold
+    
+    fig, ax = plt.subplots()
+    size_l = -6.5
+    size_r = 6.5
+    x_l = np.linspace(size_l, size_r, 12)
+    y_l = np.linspace(size_l, size_r, 12)
+    #x_l = [1,2,3,4,5]
+    #y_l = [1,2,3,4,5]
+    for xi in x_l:
+        for yi in y_l:
+            #print(xi, yi)
+            ar = np.array([xi, yi])
+            ar = np.expand_dims(ar, axis=0)
+            out = vae.M['decoder'].Forward(ar)
+            out = out[0]
+            #print(np.min(out))
+            #print(out)
+            out = out[:,:,0]
+            out = np.stack([out, out, out], axis=2)
+            
+            #print(out.shape)
+            if HOW == 'GPU':
+                imagebox = OffsetImage(out.get(), zoom=1)
+            elif HOW == 'CPU':
+                imagebox = OffsetImage(out, zoom=1)
+            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
+            ax.add_artist(ab)
+
+    #ax.set_xlim(-3,3)
+    #ax.set_ylim(-3,3)
+    ax.set_xlim(size_l,size_r)
+    ax.set_ylim(size_l,size_r)
+    plt.show()
+    
     #random samples
     '''
     for i in range(10):

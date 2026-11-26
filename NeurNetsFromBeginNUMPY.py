@@ -1,8 +1,8 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 #True/False
 LOAD_ONLY_SEQ = False
-LOAD = True
+LOAD = False
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
@@ -160,7 +160,7 @@ class Dense:
 class Conv2D:
     #!!!
 
-    def __init__(self, num_of_kernels, kernel_size, padding, strides, activation = 'linear', optional_alpha = 0, is_frozen = False):
+    def __init__(self, num_of_kernels, kernel_size, padding, strides, activation = 'linear', optional_alpha = 0, is_frozen = False, use_bias = True):
         self.kernel_size = kernel_size
         self.num_of_kernels = num_of_kernels
         self.padding = padding #'same' lub inny
@@ -172,6 +172,7 @@ class Conv2D:
         self.isTraining = True
         self.batch_size = 0
         self.is_frozen = is_frozen
+        self.use_bias = use_bias
     def Compile(self, input_shape):
         #Conv2D layer only accepts 3 ranked tensors (input_size does not count batch_size)
         if isinstance(input_shape,int):
@@ -284,11 +285,12 @@ class Conv2D:
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
-        match HOW:
-            case 'GPU':
-                reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
-            case 'CPU':
-                reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
+        if self.use_bias:
+            match HOW:
+                case 'GPU':
+                    reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
+                case 'CPU':
+                    reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
         match HOW:
             case 'CPU':
                 kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
@@ -309,7 +311,8 @@ class Conv2D:
         output = output.transpose(1,2,3,0) #(n_of_k, b_size, o, o)
         self.output = output
 
-        self.output += reshaped_biases
+        if self.use_bias:
+            self.output += reshaped_biases
         self.S = self.output
         match self.activation:
             case 'linear':
@@ -426,7 +429,8 @@ class Conv2D:
                     adam_g_biases = a_t * self.m_t_biases/(np.sqrt(self.v_t_biases,dtype = np.float32) + eps_hat)
 
                     self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
-                    self.biases = self.biases - adam_g_biases.astype(np.float32)
+                    if self.use_bias:
+                        self.biases = self.biases - adam_g_biases.astype(np.float32)
 class Conv2D_Transpose:
 
     #!!!
@@ -471,8 +475,8 @@ class Conv2D_Transpose:
 
         #im2col - maska
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
-        for i in range(self.input_size):
-            for j in range(self.input_size):
+        for i in range(self.input_size + 1):
+            for j in range(self.input_size + 1):
                 nad_i = i * self.strides
                 nad_j = j * self.strides
                 if self.kernel_size*self.strides+nad_i > self.output_size_1d:

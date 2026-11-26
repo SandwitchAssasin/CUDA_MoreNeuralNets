@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 
 if HOW == "GPU":
     import cupy as np
