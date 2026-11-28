@@ -192,7 +192,7 @@ if PROJECT_NAME == 'CNN on MNIST':
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D(30,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(30,3,'same',1,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(10,'softmax', is_frozen=True),
     ]
@@ -904,8 +904,8 @@ if PROJECT_NAME == 'GAN on MNIST':
     test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
     test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
 
-    train_images = train_images / 255
-    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=0)
+    train_images = train_images / (255/2) - (0.5)
+    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=-(0.5))
     train_images = np.expand_dims(train_images, axis=3)
     
     dataTest = []
@@ -933,26 +933,18 @@ if PROJECT_NAME == 'GAN on MNIST':
     ]
 
     layGen = [
-    NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(256,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(128,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(1,3,'same',1,'sigmoid'),
+    NeurNFN.Reshape((1,1,100)),
+    NeurNFN.Conv2D_Transpose(128,3,'same',4,'relu', use_bias = True),
+    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu', use_bias = False),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu', use_bias = False),
+    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu', use_bias = False),
+    NeurNFN.Conv2D(1,3,'same',1,'sigmoid', use_bias = False),
     ]
 
     discriminator = NeurNFN.Sequential('discriminator', (32,32,1), layDisc)
     generator = NeurNFN.Sequential('generator', (100), layGen)
 
-    gan = NeurNFN.CustomModel('gan',(32,32,1),[discriminator, generator])
+    gan = NeurNFN.CustomModel('gan',(100),[discriminator, generator])
 
     #Custom functions
     def GAN_Forward(self, inputs):
@@ -968,7 +960,34 @@ if PROJECT_NAME == 'GAN on MNIST':
         x = self.M['generator'].Forward(x)
 
         return x
-    def GAN_MakeDeltaDisc(self):
+    def GAN_MakeDelta_Disc_Real(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+
+
+        predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
+
+
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1))
+
+        delta_real = 2*(predictions_batch_real - real_noisy_labels)
+
+        #SquaredError
+        er_delta_disc = (delta_real) / 2 #output delta
+
+        self.er_delta_disc = er_delta_disc
+
+
+        #Just a normal error, not a delta
+        self.error_disc += np.sum((predictions_batch_real - 1) ** 2) 
+
+    def GAN_MakeDelta_Disc_Fake(self):
         batch = self.curr_batch
         batch_inputs = []
         batch_real_values = []
@@ -978,63 +997,61 @@ if PROJECT_NAME == 'GAN on MNIST':
         batch_inputs_matrix = np.array(batch_inputs)
         random_samples = []
 
-        for i in range(self.batch_size):
-            r_num = np.random.uniform(-1, 1, size=(100))
-            random_samples.append(self.M['generator'].Forward(r_num)[0])
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, 100))
+        generated = self.M['generator'].Forward(r_num)
 
-        random_samples = np.array(random_samples)
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
 
-        predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
-        predictions_batch_fake = self.M['discriminator'].Forward(random_samples).copy()
 
-        delta_real = 2*(predictions_batch_real - 1)
-        delta_fake = 2*predictions_batch_fake
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1))
+
+        delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
         #SquaredError
-        er_delta = delta_real + delta_fake #output delta
-        
+        er_delta_disc = (delta_fake) / 2 #output delta
+
+        self.er_delta_disc = er_delta_disc
 
 
         #Just a normal error, not a delta
-        self.error_disc = np.sum((predictions_batch_real - 1) ** 2) + np.sum(predictions_batch_fake ** 2)
+        self.error_disc += np.sum(predictions_batch_fake ** 2)
 
-        return er_delta
-    def GAN_MakeDeltaGen(self):
+    def GAN_MakeDelta_Gen(self):
         batch = self.curr_batch
-        random_samples = []
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
 
-        for i in range(self.batch_size):
-            r_num = np.random.uniform(-1, 1, size=(100))
-            random_samples.append(self.M['generator'].Forward(r_num)[0])
+        batch_inputs_matrix = np.array(batch_inputs)
 
-        random_samples = np.array(random_samples)
 
-        predictions_batch_fake = self.M['discriminator'].Forward(random_samples).copy()
 
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, 100))
+        generated = self.M['generator'].Forward(r_num)
+
+
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
         delta_gen = 2*(predictions_batch_fake - 1)
-        #SquaredError
-        er_delta = delta_gen #output delta
-        
+
+        er_delta_gen = delta_gen
+        self.er_delta_gen = er_delta_gen
 
 
         #Just a normal error, not a delta
         self.error_gen = np.sum((predictions_batch_fake - 1) ** 2)
 
-        return er_delta
     def GAN_Backward_Disc(self, batch):
         '''Calculating deltas and error'''
 
         if(not self.isCompiled):
             raise Exception('Compile the model before using it!')
 
-        self.curr_batch = batch
-        
-        er_delta = self.MakeDeltaDisc()
         
 
         #Calculating deltas of layers----------------
         
-        self.M['discriminator'].SetLastDelta(er_delta)
-        er_delta = self.M['discriminator'].Backward(self.curr_batch, make_delta = False).copy()
+        self.M['discriminator'].SetLastDelta(self.er_delta_disc)
+        er_delta = self.M['discriminator'].Backward(make_delta = False).copy()
 
         return 0
     def GAN_Backward_Gen(self, batch):
@@ -1043,18 +1060,14 @@ if PROJECT_NAME == 'GAN on MNIST':
         if(not self.isCompiled):
             raise Exception('Compile the model before using it!')
 
-        self.curr_batch = batch
-        
-        er_delta = self.MakeDeltaGen()
         
 
         #Calculating deltas of layers----------------
         
-        self.M['discriminator'].SetLastDelta(er_delta)
-        er_delta = self.M['discriminator'].Backward(self.curr_batch, make_delta = False).copy()
-
+        self.M['discriminator'].SetLastDelta(self.er_delta_gen)
+        er_delta = self.M['discriminator'].Backward(make_delta = False).copy()
         self.M['generator'].SetLastDelta(er_delta)
-        er_delta = self.M['generator'].Backward(self.curr_batch, make_delta = False).copy()
+        er_delta = self.M['generator'].Backward(make_delta = False).copy()
 
         return 0
     def GAN_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
@@ -1088,14 +1101,24 @@ if PROJECT_NAME == 'GAN on MNIST':
                     batches.append(batch.copy())
                     batch = []
             for batch in batches:
+                self.error_disc = np.zeros(shape=(1))
+                self.error_gen = np.zeros(shape=(1))
+
                 batch_count = batch_count + 1
                 for m in self.M.values():
                     for i in range(0, m.size):
                         m.layers[i].batch_size = len(batch)
-                self.BackwardDisc(batch)
-                self.M['discriminator'].Learn(learning_rate)
+                self.curr_batch = batch
+
+                self.MakeDelta_Gen()
                 self.BackwardGen(batch)
                 self.M['generator'].Learn(learning_rate)
+                self.MakeDelta_Disc_Real()
+                self.BackwardDisc(batch)
+                self.M['discriminator'].Learn(learning_rate)
+                self.MakeDelta_Disc_Fake()
+                self.BackwardDisc(batch)
+                self.M['discriminator'].Learn(learning_rate)
 
                 cum_error_disc = cum_error_disc + self.error_disc
                 cum_error_gen = cum_error_gen + self.error_gen
@@ -1104,21 +1127,22 @@ if PROJECT_NAME == 'GAN on MNIST':
             cum_error_disc = cum_error_disc / len(data_base)
             cum_error_gen = cum_error_gen / len(data_base)
             print('Epoch nr. ' + str(ep) + ' Error G: ' + str(np.round(cum_error_gen,4)) + ' D: ' + str(np.round(cum_error_disc,4)))
-                    #OBOWIAZKOWO TUTAJ TRZEBA
+        #OBOWIAZKOWO TUTAJ TRZEBA
         self.StopTraining()
         if SAVE:
             self.SaveAllModels()
             print('Saved')
     gan.Forward = types.MethodType(GAN_Forward, gan)
-    gan.MakeDeltaDisc = types.MethodType(GAN_MakeDeltaDisc, gan)
-    gan.MakeDeltaGen = types.MethodType(GAN_MakeDeltaGen, gan)
+    gan.MakeDelta_Disc_Real = types.MethodType(GAN_MakeDelta_Disc_Real, gan)
+    gan.MakeDelta_Disc_Fake = types.MethodType(GAN_MakeDelta_Disc_Fake, gan)
+    gan.MakeDelta_Gen = types.MethodType(GAN_MakeDelta_Gen, gan)
     gan.BackwardDisc = types.MethodType(GAN_Backward_Disc, gan)
     gan.BackwardGen = types.MethodType(GAN_Backward_Gen, gan)
     gan.Train = types.MethodType(GAN_Train, gan)
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(dataTrain[:1],epochs = 300, learning_rate = 0.0001, batch_size=1, decay_rate = 0)
+    gan.Train(dataTrain[:1],epochs = 40, learning_rate = 0.0005, batch_size=1, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1133,11 +1157,13 @@ if PROJECT_NAME == 'GAN on MNIST':
     for xi in x_l:
         for yi in y_l:
             #print(xi, yi)
-            ar = np.random.uniform(-1, 1, size=(100))
+            ar = np.random.uniform(0, 1, size=(100))
             ar = np.expand_dims(ar, axis=0)
             print(ar.shape)
-            out = gan.M['generator'].Forward(ar)
+            out = gan.Forward(ar)
             out = out[0]
+            out = out 
+
             #print(np.min(out))
             #print(out)
             out = out[:,:,0]

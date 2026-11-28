@@ -435,7 +435,7 @@ class Conv2D_Transpose:
 
     #!!!
 
-    def __init__(self, num_of_kernels, kernel_size, padding, strides, activation = 'linear', optional_alpha = 0, is_frozen = False):
+    def __init__(self, num_of_kernels, kernel_size, padding, strides, activation = 'linear', optional_alpha = 0, is_frozen = False, use_bias = True):
         self.kernel_size = kernel_size
         self.num_of_kernels = num_of_kernels
         self.padding = padding #'same' lub inny
@@ -447,6 +447,7 @@ class Conv2D_Transpose:
         self.isTraining = True
         self.batch_size = 0
         self.is_frozen = is_frozen
+        self.use_bias = use_bias
     def Compile(self, input_shape):
         #Conv2D layer only accepts 3 ranked tensors (input_size does not count batch_size)
         if isinstance(input_shape,int):
@@ -526,7 +527,7 @@ class Conv2D_Transpose:
         if self.activation == 'relu' or self.activation == 'leaky_relu':
             #He initialization
             std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-        if self.activation == 'sigmoid' or self.activation == 'linear':
+        if self.activation == 'sigmoid' or self.activation == 'linear' or self.activation == 'tanh':
             #Xavier initialization
             std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
 
@@ -568,11 +569,12 @@ class Conv2D_Transpose:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
-        match HOW:
-            case 'GPU':
-                reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
-            case 'CPU':
-                reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
+        if self.use_bias:
+            match HOW:
+                case 'GPU':
+                    reshaped_biases = np.reshape(self.biases, newshape=(1,1,1,self.num_of_kernels),order='C')
+                case 'CPU':
+                    reshaped_biases = np.reshape(self.biases, shape=(1,1,1,self.num_of_kernels),order='C')
         match HOW:
             case 'CPU':
                 kernels = np.reshape(self.kernels, shape = (self.num_of_kernels, self.kernel_size * self.kernel_size * self.channels))
@@ -605,8 +607,8 @@ class Conv2D_Transpose:
         output_col_to_im = output_col_to_im.transpose(0,2,3,1) #(b_size, o, o, n_of_k)
 
         self.output = output_col_to_im
-
-        self.output += reshaped_biases
+        if self.use_bias:
+            self.output += reshaped_biases
         #DODANE
         self.output = self.output[:,self.padNum:self.output_size_1d - self.padNum,self.padNum:self.output_size_1d - self.padNum,:]
         
@@ -621,6 +623,8 @@ class Conv2D_Transpose:
                 self.Y = ReLU(self.S)
             case 'leaky_relu':
                 self.Y = LeakyReLU(self.S, self.optional_alpha)
+            case 'tanh':
+                self.Y = Tanh(self.S)
             case 'softmax':
                 self.Y = Softmax(self.S)
         return self.Y #(batch_size,o,o,num_of_kernels)
@@ -641,6 +645,8 @@ class Conv2D_Transpose:
                 derv = ReLUDer(self.S)
             case 'leaky_relu':
                 derv = LeakyReLUDer(self.S, self.optional_alpha)
+            case 'tanh':
+                derv = TanhDer(self.S)
             case 'softmax':
                 derv = np.ones(shape=self.S.shape)
         learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
@@ -676,6 +682,8 @@ class Conv2D_Transpose:
                     derv = ReLUDer(self.S)
                 case 'leaky_relu':
                     derv = LeakyReLUDer(self.S, self.optional_alpha)
+                case 'tanh':
+                    derv = TanhDer(self.S)
                 case 'softmax':
                     derv = np.ones(shape=self.S.shape)
             learn_delta = derv.astype(np.float32) * self.delta.astype(np.float32) #(batch_size,output_s,output_s,num_of_kernels)
@@ -725,7 +733,8 @@ class Conv2D_Transpose:
                     adam_g_biases = a_t * self.m_t_biases/(np.sqrt(self.v_t_biases,dtype = np.float32) + eps_hat)
 
                     self.kernels = self.kernels - adam_g_kernels.astype(np.float32)
-                    self.biases = self.biases - adam_g_biases.astype(np.float32)
+                    if self.use_bias:
+                        self.biases = self.biases - adam_g_biases.astype(np.float32)
 class Dropout:
     def __init__(self):
         self.isTrainable = True
@@ -1110,7 +1119,7 @@ class Sequential:
         return er_delta
     def SetLastDelta(self, er_delta):
         self.layers[self.size-1].SetLastDelta_Backward(er_delta)
-    def Backward(self, batch, show_acc = False, make_delta = True):
+    def Backward(self, batch = None, show_acc = False, make_delta = True):
         '''Calculating deltas and error'''
 
         if(not self.isCompiled):
@@ -1513,6 +1522,10 @@ def LeakyReLUDer(X, alpha):
     S[S <= 0] = alpha
     S[S > 0] = 1
     return S
+def Tanh(X):
+    return (np.exp(X) - np.exp(-X))/(np.exp(X) + np.exp(-X))
+def TanhDer(X):
+    return 1 - Tanh(X) ** 2
 def Softmax(X):
     
     S = np.zeros(shape=X.shape, dtype=np.float32)
