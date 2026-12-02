@@ -23,7 +23,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'GAN on MNIST'
+PROJECT_NAME = 'GAN on CIFAR'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -192,7 +192,7 @@ if PROJECT_NAME == 'CNN on MNIST':
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D_Transpose(30,3,'same',1,'relu'),
+    NeurNFN.Conv2D_Transpose(30,4,'same',1,'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(10,'softmax', is_frozen=True),
     ]
@@ -897,51 +897,97 @@ if PROJECT_NAME == 'VAE on MNIST':
             nazwa = 'morph_' + str(i) + '_' + str(x) + '.png'
             Image.fromarray(im).save(nazwa)
     '''
-if PROJECT_NAME == 'GAN on MNIST':
+if PROJECT_NAME == 'GAN on CIFAR':
     #Loading the MNIST
-    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
-    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
-    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
-    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+    diction_1 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
+    data_1 = np.array(diction_1[b'data'])
+    labels_1 = np.array(diction_1[b'labels'])
 
-    train_images = train_images / (255/2) - (0.5)
-    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=-(0.5))
-    train_images = np.expand_dims(train_images, axis=3)
+    diction_2 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_2')
+    data_2 = np.array(diction_2[b'data'])
+    labels_2 = np.array(diction_2[b'labels'])
+
+    diction_3 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_3')
+    data_3 = np.array(diction_3[b'data'])
+    labels_3 = np.array(diction_3[b'labels'])
+
+    diction_4 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_4')
+    data_4 = np.array(diction_4[b'data'])
+    labels_4 = np.array(diction_4[b'labels'])
+
+    diction_5 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_5')
+    data_5 = np.array(diction_5[b'data'])
+    labels_5 = np.array(diction_5[b'labels'])
+
+    diction_test = utils.unpickle('cifar-10-python/cifar-10-batches-py/test_batch')
+    data_test = np.array(diction_5[b'data'])
+    labels_test = np.array(diction_5[b'labels'])
+
+    labels_1_one_hot = utils.turn_int_into_one_hot(labels_1)
+    labels_2_one_hot = utils.turn_int_into_one_hot(labels_2)
+    labels_3_one_hot = utils.turn_int_into_one_hot(labels_3)
+    labels_4_one_hot = utils.turn_int_into_one_hot(labels_4)
+    labels_5_one_hot = utils.turn_int_into_one_hot(labels_5)
+
+    dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
+    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot)).astype('float32')
+
+    match HOW:
+        case 'GPU':
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+        case 'CPU':
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,32,32))
+    dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
+    dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
+
+    dataTest_in = data_test
+    dataTest_out = utils.turn_int_into_one_hot(labels_test)
+
+
+    train = []
+
     
-    dataTest = []
-    dataTrain = []
 
-    #NO LABELS!!!!!
-    for i in range(train_images.shape[0]):
+    for i in range(50000):
         dataline = []
-        dataline.append(train_images[i])
-        dataTrain.append(dataline)
+        dataline.append(dataTrain_in[i])
+        train.append(dataline)
 
     #Architecture
     layDisc = [
-    NeurNFN.Conv2D(32,3,'same',2,'linear', use_bias = False),
+    NeurNFN.Conv2D(32,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(64,3,'same',2,'linear', use_bias = False),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(64,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(128,3,'same',2,'linear', use_bias = False),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(128,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.LeakyReLU_L(),
-    NeurNFN.Conv2D(1,4,'valid',2,'sigmoid', use_bias = False),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(1,4,'v',1,'sigmoid'),
     NeurNFN.Flatten(),
     ]
 
     layGen = [
-    NeurNFN.Reshape((1,1,100)),
-    NeurNFN.Conv2D_Transpose(128,3,'same',4,'relu', use_bias = True),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu', use_bias = False),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu', use_bias = False),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu', use_bias = False),
-    NeurNFN.Conv2D(1,3,'same',1,'sigmoid', use_bias = False),
+    NeurNFN.Reshape((2,2,25)),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(3,4,'same',1,'sigmoid'),
     ]
 
-    discriminator = NeurNFN.Sequential('discriminator', (32,32,1), layDisc)
+    discriminator = NeurNFN.Sequential('discriminator', (32,32,3), layDisc)
     generator = NeurNFN.Sequential('generator', (100), layGen)
 
     gan = NeurNFN.CustomModel('gan',(100),[discriminator, generator])
@@ -973,8 +1019,8 @@ if PROJECT_NAME == 'GAN on MNIST':
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
 
 
-        real_noisy_labels = np.ones(shape=(self.batch_size, 1))
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1))
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_real = 2*(predictions_batch_real - real_noisy_labels)
 
@@ -1003,7 +1049,7 @@ if PROJECT_NAME == 'GAN on MNIST':
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
 
 
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
         #SquaredError
@@ -1113,6 +1159,9 @@ if PROJECT_NAME == 'GAN on MNIST':
                 self.MakeDelta_Gen()
                 self.BackwardGen(batch)
                 self.M['generator'].Learn(learning_rate)
+                self.MakeDelta_Gen()
+                self.BackwardGen(batch)
+                self.M['generator'].Learn(learning_rate)
                 self.MakeDelta_Disc_Real()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
@@ -1142,7 +1191,7 @@ if PROJECT_NAME == 'GAN on MNIST':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(dataTrain[:1],epochs = 40, learning_rate = 0.0005, batch_size=1, decay_rate = 0)
+    gan.Train(train[:1],epochs = 800, learning_rate = 0.0002, batch_size=1, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1166,8 +1215,6 @@ if PROJECT_NAME == 'GAN on MNIST':
 
             #print(np.min(out))
             #print(out)
-            out = out[:,:,0]
-            out = np.stack([out, out, out], axis=2)
             
             #print(out.shape)
             if HOW == 'GPU':

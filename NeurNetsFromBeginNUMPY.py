@@ -178,16 +178,26 @@ class Conv2D:
         if isinstance(input_shape,int):
             raise Exception("Wrong input shape for Conv2D!")
         if self.padding == 'same':
-            if self.kernel_size % 2 == 0:
-                raise Exception("For 'same' padding the kernel_size must be odd! (2n +1)")
-            self.padNum = math.floor(self.kernel_size / 2)
+            if self.kernel_size % 2 != 0:
+                self.padNum = math.floor(self.kernel_size / 2)
+            elif input_shape[0] % self.strides == 0:
+                self.padNum = math.floor((self.kernel_size - self.strides + 1) / 2)
+                print(self.padNum)
+            else:
+                raise Exception("Dont do this lol. Compile in Conv2d wrong input_size. Use valid or something")
         else:
             self.padNum = 0
         self.input_size = input_shape[0] + 2*self.padNum
         self.channels = input_shape[2]
-        self.output_size_1d = math.floor((self.input_size - self.kernel_size)/self.strides) + 1
+        if self.padding == 'same':
+            if input_shape[0] % self.strides == 0:
+                self.output_size_1d = input_shape[0] // self.strides
+            else:
+                raise Exception("Dont do this lol. Compile in Conv2d wrong input_size. Use valid or something")
+        else:
+            self.output_size_1d = math.floor((self.input_size - self.kernel_size)/self.strides) + 1
         self.output_size = [self.output_size_1d,self.output_size_1d,self.num_of_kernels]
-
+        print('TAHA',self.output_size_1d)
 
 
         #Making kernels and biases
@@ -453,9 +463,12 @@ class Conv2D_Transpose:
         if isinstance(input_shape,int):
             raise Exception("Wrong input shape for Conv2D!")
         if self.padding == 'same':
-            if self.kernel_size % 2 == 0:
-                raise Exception("For 'same' padding the kernel_size must be odd! (2n +1)")
-            self.padNum = math.floor(self.kernel_size / 2)
+            if self.kernel_size % 2 != 0:
+                self.padNum = math.floor(self.kernel_size / 2)
+            elif input_shape[0] % self.strides == 0:
+                self.padNum = math.floor((self.kernel_size - self.strides) / 2)
+            else:
+                raise Exception("Dont do this lol. Compile in Conv2d wrong input_size. Use valid or something")
         else:
             self.padNum = 0
         self.input_size = input_shape[0]
@@ -468,7 +481,7 @@ class Conv2D_Transpose:
             self.output_size_1d = self.strides * self.input_size + 2*self.padNum #Zwykly output size bez cropowania
             self.output_size = [self.output_size_1d - 2*self.padNum,self.output_size_1d - 2*self.padNum,self.num_of_kernels] #Z cropem
 
-        
+        print(self.input_size, self.output_size, self.padNum)
         #Making kernels and biases
         #self.kernels = (np.random.randn(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size) * std).astype(np.float32)
         ar = np.arange((self.output_size_1d)*(self.output_size_1d))
@@ -476,14 +489,10 @@ class Conv2D_Transpose:
 
         #im2col - maska
         mask_ar = np.zeros(shape=(self.kernel_size*self.kernel_size, self.input_size*self.input_size), dtype=int)
-        for i in range(self.input_size + 1):
-            for j in range(self.input_size + 1):
+        for i in range(self.input_size):
+            for j in range(self.input_size):
                 nad_i = i * self.strides
                 nad_j = j * self.strides
-                if self.kernel_size*self.strides+nad_i > self.output_size_1d:
-                    continue
-                if self.kernel_size*self.strides+nad_j > self.output_size_1d:
-                    continue
                 part_ar = ar[nad_i:self.kernel_size+nad_i,nad_j:self.kernel_size+nad_j]
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
