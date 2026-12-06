@@ -863,6 +863,7 @@ class BatchNormalization:
             self.v_t_biases = kr[9]
     def Forward(self, inputs):
         self.remInputs = inputs
+        print('train:' ,self.isTraining)
         if self.isTraining:
 
             self.means = inputs.mean(axis=0) #(size)

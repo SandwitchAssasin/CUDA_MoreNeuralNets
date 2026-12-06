@@ -1014,6 +1014,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
+        print('TUJU', batch_inputs_matrix.shape)
 
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
@@ -1047,7 +1048,6 @@ if PROJECT_NAME == 'GAN on CIFAR':
         generated = self.M['generator'].Forward(r_num)
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
-
 
         fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
@@ -1191,7 +1191,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(train[:1],epochs = 800, learning_rate = 0.0002, batch_size=1, decay_rate = 0)
+    gan.Train(train[:2],epochs = 240, learning_rate = 0.0005, batch_size=2, decay_rate = 0)
     
     #Evaluate
     #manifold
