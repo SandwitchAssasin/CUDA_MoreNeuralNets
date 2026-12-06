@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 SAVE = True
 
 if HOW == "GPU":
@@ -23,7 +23,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'GAN on CIFAR'
+PROJECT_NAME = 'CNN on MNIST'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -192,7 +192,8 @@ if PROJECT_NAME == 'CNN on MNIST':
         dataline.append(test_labels[i])
         dataTest.append(dataline)
     lay = [
-    NeurNFN.Conv2D_Transpose(30,4,'same',1,'relu'),
+    NeurNFN.Upsampler(),
+    NeurNFN.Conv2D(30, 4, "same", 2, 'relu'),
     NeurNFN.Flatten(),
     NeurNFN.Dense(10,'softmax', is_frozen=True),
     ]
@@ -655,9 +656,9 @@ if PROJECT_NAME == 'VAE on MNIST':
 
     #Architecture
     layEn = [
-    NeurNFN.Conv2D(32,3,'same',2,'relu'),
-    NeurNFN.Conv2D(64,3,'same',2,'relu'),
-    NeurNFN.Conv2D(128,3,'same',2,'relu'),
+    NeurNFN.Conv2D(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D(128,4,'same',2,'relu'),
     NeurNFN.Flatten(),
     ]
 
@@ -668,9 +669,9 @@ if PROJECT_NAME == 'VAE on MNIST':
     layDe = [
     NeurNFN.Dense(4*4*128,'linear'),
     NeurNFN.Reshape((4,4,128)),
-    NeurNFN.Conv2D_Transpose(128,3,'same',2,'relu'),
-    NeurNFN.Conv2D_Transpose(64,3,'same',2,'relu'),
-    NeurNFN.Conv2D_Transpose(32,3,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
     NeurNFN.Conv2D(1,3,'same',1,'sigmoid'),
     ]
 
@@ -827,7 +828,7 @@ if PROJECT_NAME == 'VAE on MNIST':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    vae.Train(dataTrain[:3],epochs = 300, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
+    vae.Train(dataTrain[:3],epochs = 900, learning_rate = 0.0005, batch_size=64, decay_rate = 0)
 
     #Evaluate
     #manifold
@@ -940,7 +941,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
             dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,1024))
             dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,32,32))
     dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
-    dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
+    dataTrain_in = dataTrain_in.astype(np.float32) / 127.5 - 1
 
     dataTest_in = data_test
     dataTest_out = utils.turn_int_into_one_hot(labels_test)
@@ -955,15 +956,16 @@ if PROJECT_NAME == 'GAN on CIFAR':
         dataline.append(dataTrain_in[i])
         train.append(dataline)
 
+    train = np.array(train)
     #Architecture
     layDisc = [
-    NeurNFN.Conv2D(32,4,'same',2,'linear'),
+    NeurNFN.Conv2D(12,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(64,4,'same',2,'linear'),
+    NeurNFN.Conv2D(13,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(128,4,'same',2,'linear'),
+    NeurNFN.Conv2D(13,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.ReLU_L(),
     NeurNFN.Conv2D(1,4,'v',1,'sigmoid'),
@@ -972,9 +974,6 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     layGen = [
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(128,4,'same',2,'linear'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.ReLU_L(),
     NeurNFN.Conv2D_Transpose(64,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.ReLU_L(),
@@ -984,7 +983,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
     NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
     NeurNFN.ReLU_L(),
-    NeurNFN.Conv2D(3,4,'same',1,'sigmoid'),
+    NeurNFN.Conv2D_Transpose(3,4,'same',2,'tanh'),
     ]
 
     discriminator = NeurNFN.Sequential('discriminator', (32,32,3), layDisc)
@@ -1014,13 +1013,13 @@ if PROJECT_NAME == 'GAN on CIFAR':
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-        print('TUJU', batch_inputs_matrix.shape)
+        #print('TUJU', batch_inputs_matrix.shape)
 
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
+        #print('P: ',predictions_batch_real.shape)
 
-
-        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) - 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
         fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_real = 2*(predictions_batch_real - real_noisy_labels)
@@ -1044,7 +1043,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
         batch_inputs_matrix = np.array(batch_inputs)
         random_samples = []
 
-        r_num = np.random.uniform(0, 1, size=(self.batch_size, 100))
+        r_num = np.random.uniform(-1, 1, size=(self.batch_size, 100))
         generated = self.M['generator'].Forward(r_num)
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
@@ -1072,7 +1071,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
 
 
-        r_num = np.random.uniform(0, 1, size=(self.batch_size, 100))
+        r_num = np.random.uniform(-1, 1, size=(self.batch_size, 100))
         generated = self.M['generator'].Forward(r_num)
 
 
@@ -1123,6 +1122,8 @@ if PROJECT_NAME == 'GAN on CIFAR':
         
         self.Compile(batch_size)
         self.batch_size = batch_size
+        for m in self.M.values():
+            m.batch_size = batch_size
         for ep in range(0,epochs):
             self.good_shots = 0
             curr_acc = 0
@@ -1149,6 +1150,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
             for batch in batches:
                 self.error_disc = np.zeros(shape=(1))
                 self.error_gen = np.zeros(shape=(1))
+                self.batch_size = len(batch)
 
                 batch_count = batch_count + 1
                 for m in self.M.values():
@@ -1159,12 +1161,12 @@ if PROJECT_NAME == 'GAN on CIFAR':
                 self.MakeDelta_Gen()
                 self.BackwardGen(batch)
                 self.M['generator'].Learn(learning_rate)
-                self.MakeDelta_Gen()
-                self.BackwardGen(batch)
-                self.M['generator'].Learn(learning_rate)
                 self.MakeDelta_Disc_Real()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
+                self.MakeDelta_Gen()
+                self.BackwardGen(batch)
+                self.M['generator'].Learn(learning_rate)
                 self.MakeDelta_Disc_Fake()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
@@ -1191,7 +1193,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(train[:2],epochs = 240, learning_rate = 0.0005, batch_size=2, decay_rate = 0)
+    gan.Train(train[:3],epochs = 400, learning_rate = 0.0005, batch_size=32, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1203,15 +1205,20 @@ if PROJECT_NAME == 'GAN on CIFAR':
     y_l = np.linspace(size_l, size_r, 3)
     #x_l = [1,2,3,4,5]
     #y_l = [1,2,3,4,5]
+    i = -1
     for xi in x_l:
         for yi in y_l:
             #print(xi, yi)
-            ar = np.random.uniform(0, 1, size=(100))
+            i+=1
+            ar = np.random.uniform(-1, 1, size=(100))
             ar = np.expand_dims(ar, axis=0)
             print(ar.shape)
             out = gan.Forward(ar)
-            out = out[0]
-            out = out 
+
+            #out = dataTrain_in[i]
+            #print(out.shape)
+            out = (out + 1) / 2
+            out = out[0] 
 
             #print(np.min(out))
             #print(out)

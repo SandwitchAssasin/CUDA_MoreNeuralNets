@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 #True/False
 LOAD_ONLY_SEQ = False
 LOAD = False
@@ -294,6 +294,8 @@ class Conv2D:
     def Forward(self, inputs):
         '''inputs->outputs'''
         self.batch_size = inputs.shape[0]
+        #ponizsza linia tylko dla debugu
+        #self.remInputs = inputs.copy()
         inputs = np.pad(inputs, ((0,0),(self.padNum,self.padNum),(self.padNum,self.padNum),(0,0)), mode='constant',constant_values=0)
         if self.use_bias:
             match HOW:
@@ -335,6 +337,7 @@ class Conv2D:
                 self.Y = LeakyReLU(self.S, self.optional_alpha)
             case 'softmax':
                 self.Y = Softmax(self.S)
+        #print('TUYAA', self.Y[:, 0, 0, 0], self.S[:,0,0,0], self.remInputs[:,0,0,0])
         return self.Y #(batch_size,o,o,num_of_kernels)
         #Forward dziala
     def SetLastDelta_Backward(self, error_delta):
@@ -493,6 +496,10 @@ class Conv2D_Transpose:
             for j in range(self.input_size):
                 nad_i = i * self.strides
                 nad_j = j * self.strides
+                if self.kernel_size+nad_j>self.output_size_1d:
+                    continue
+                if self.kernel_size+nad_i>self.output_size_1d:
+                    continue
                 part_ar = ar[nad_i:self.kernel_size+nad_i,nad_j:self.kernel_size+nad_j]
                 part_ar = part_ar.flatten()
                 mask_ar[:,i*self.input_size + j] = part_ar[:]
@@ -518,6 +525,10 @@ class Conv2D_Transpose:
                     for kj in range(self.kernel_size):
                         m = ki*self.kernel_size + kj
                         prev_el = prev_mask_col_to_im[m,i*self.input_size+j]
+                        if i*self.strides+ki>=self.output_size_1d:
+                            continue
+                        if j*self.strides+kj>=self.output_size_1d:
+                            continue
                         #Dodano self.strides mnozenie z i i j
                         mask_col_to_im[m, i*self.strides+ki, j*self.strides+kj] = prev_el
 
@@ -636,6 +647,8 @@ class Conv2D_Transpose:
                 self.Y = Tanh(self.S)
             case 'softmax':
                 self.Y = Softmax(self.S)
+        #print(self.Y.shape)
+        #print('TUYAA', self.Y[:, 0, 0, 0], self.S[:,0,0,0], self.rem_inputs[:,0,0,0])
         return self.Y #(batch_size,o,o,num_of_kernels)
         #Forward dziala
     def SetLastDelta_Backward(self, error_delta):
@@ -863,7 +876,8 @@ class BatchNormalization:
             self.v_t_biases = kr[9]
     def Forward(self, inputs):
         self.remInputs = inputs
-        print('train:' ,self.isTraining)
+        #print('train:' ,self.isTraining, self.batch_size)
+        self.batch_size = inputs.shape[0]
         if self.isTraining:
 
             self.means = inputs.mean(axis=0) #(size)
@@ -989,6 +1003,36 @@ class LeakyReLU_L:
     def Backward(self):
         next_delta = self.delta * LeakyReLUDer(self.remInputs, self.alpha)
         return next_delta.astype(np.float32)
+class Upsampler:
+    def __init__(self):
+        self.isTrainable = False
+        self.batch_size = 0
+    def Compile(self, input_size):
+        self.size = input_size
+        self.input_shape = self.size
+        self.output_size = [self.size[0]*2,self.size[1]*2, self.size[2]]#The same as size, just different names
+        self.S = None
+        templ_mask = np.zeros((self.size[0]*self.size[1],2*2))
+        templ_im = np.reshape(np.arange(self.size[0]*2*self.size[1]*2), newshape=(self.size[0]*2, self.size[1]*2))
+        for x in range(self.size[0]):
+            for y in range(self.size[1]):
+                templ_mask[x*self.size[1] + y, :] = templ_im[2*x:2*x+2,2*y:2*y+2].flatten()
+        self.templ_mask = templ_mask
+    def Forward(self, inputs):
+        self.batch_size = inputs.shape[0]
+        self.remInputs = inputs
+        self.outputs = np.repeat(inputs, 2, axis=1)
+        self.outputs = np.repeat(self.outputs, 2, axis=0)
+        self.S = self.outputs
+        return self.outputs
+    def SetLastDelta_Backward(self, error_delta):
+        self.delta = error_delta 
+    def Backward(self):
+        image_masked = self.delta[self.templ_mask]
+        image_masked = np.sum(self.image_masked, axis=1)
+        image_masked = self.image_masked.reshape(self.size[0],self.size[1])
+        next_delta = image_masked
+        return next_delta
 class Flatten:
     def __init__(self):
         self.isTrainable = False
