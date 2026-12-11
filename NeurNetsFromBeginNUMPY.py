@@ -1,8 +1,8 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 #True/False
 LOAD_ONLY_SEQ = False
-LOAD = False
+LOAD = True
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
@@ -19,6 +19,8 @@ import random
 
 #'SGD' 'ADAM'
 GLOBAL_OPTIMIZER = 'ADAM'
+ADAM_B1 = 0.5 #Typical = 0.9 
+ADAM_B2 = 0.999 #Typical = 0.999
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 class Dense:      
@@ -137,8 +139,8 @@ class Dense:
                     self.weights = self.weights - learning_rate*deltaWeight.astype(np.float32)
                     self.biases = self.biases - learning_rate*summed_delta.astype(np.float32)
                 elif GLOBAL_OPTIMIZER == 'ADAM':
-                    B1 = np.float32(0.9)
-                    B2 = np.float32(0.999) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
+                    B1 = np.float32(ADAM_B1)
+                    B2 = np.float32(ADAM_B2) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
                     eps_hat = np.float32(1e-8)
 
                     self.t = self.t + 1
@@ -255,7 +257,7 @@ class Conv2D:
         if self.activation == 'sigmoid' or self.activation == 'linear':
             #Xavier initialization
             std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-
+        print('STD',std)
         match HOW:
             case 'GPU':
                 self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
@@ -424,8 +426,8 @@ class Conv2D:
                 elif GLOBAL_OPTIMIZER == 'ADAM':
                     #ADAM
                     #PAMIENTAC ABY DAC SPARSE_MAT.DATA = self.MODKERNELS, po uprzednim obliczeniu modkernels z kernels
-                    B1 = np.float32(0.9)
-                    B2 = np.float32(0.999) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
+                    B1 = np.float32(ADAM_B1)
+                    B2 = np.float32(ADAM_B2) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
                     eps_hat = np.float32(1e-8)
 
                     self.t = self.t + 1
@@ -546,11 +548,11 @@ class Conv2D_Transpose:
         std = 1
         if self.activation == 'relu' or self.activation == 'leaky_relu':
             #He initialization
-            std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
+            std = 0.1
         if self.activation == 'sigmoid' or self.activation == 'linear' or self.activation == 'tanh':
             #Xavier initialization
-            std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-
+            std = 0.1
+        print('STD',std)
         match HOW:
             case 'GPU':
                 self.kernels = np.random.normal(loc=0,scale=1,size=(self.num_of_kernels,self.channels,self.kernel_size,self.kernel_size),dtype=np.float32) * std
@@ -737,8 +739,8 @@ class Conv2D_Transpose:
                     self.biases = self.biases - learning_rate*summed_delta_for_biases
                 elif GLOBAL_OPTIMIZER == 'ADAM':
                     #ADAM
-                    B1 = np.float32(0.9)
-                    B2 = np.float32(0.999) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
+                    B1 = np.float32(ADAM_B1)
+                    B2 = np.float32(ADAM_B2) #B1, B2 to odpowiednio (1 - B1) i (1 - B2) z artykulu o Adam
                     eps_hat = np.float32(1e-8)
 
                     self.t = self.t + 1
@@ -821,9 +823,10 @@ class LayerNormalization:
             self.biases = self.biases - learning_rate*summed_delta
 '''
 class BatchNormalization:
-    def __init__(self):
+    def __init__(self, momentum = 0.1):
         self.isTrainable = True
         self.isTraining = True
+        self.momentum = momentum
     def Compile(self, input_size):
         self.isConv = False
         if not isinstance(input_size,int):
@@ -839,7 +842,6 @@ class BatchNormalization:
 
         self.running_means = np.zeros(shape=(self.size,),dtype=np.float32)
         self.running_vars = np.ones(shape=(self.size,),dtype=np.float32)
-        self.momentum = 0.1
 
 
         self.S = None
@@ -932,8 +934,8 @@ class BatchNormalization:
                 self.biases = self.biases - learning_rate*summed_delta
             elif GLOBAL_OPTIMIZER == 'ADAM':
                 #ADAM
-                B1 = 0.1
-                B2 = 0.001
+                B1 = ADAM_B1
+                B2 = ADAM_B2
                 eps = 1e-7
 
                 self.t = self.t + 1
@@ -1012,8 +1014,12 @@ class Upsampler:
         self.input_shape = self.size
         self.output_size = [self.size[0]*2,self.size[1]*2, self.size[2]]#The same as size, just different names
         self.S = None
-        templ_mask = np.zeros((self.size[0]*self.size[1],2*2))
-        templ_im = np.reshape(np.arange(self.size[0]*2*self.size[1]*2), newshape=(self.size[0]*2, self.size[1]*2))
+        templ_mask = np.zeros((self.size[0]*self.size[1],2*2), dtype=int)
+        match HOW:
+            case 'CPU':
+                templ_im = np.reshape(np.arange(self.size[0]*2*self.size[1]*2,dtype=int), shape=(self.size[0]*2, self.size[1]*2))
+            case "GPU":
+                templ_im = np.reshape(np.arange(self.size[0]*2*self.size[1]*2,dtype=int), newshape=(self.size[0]*2, self.size[1]*2))
         for x in range(self.size[0]):
             for y in range(self.size[1]):
                 templ_mask[x*self.size[1] + y, :] = templ_im[2*x:2*x+2,2*y:2*y+2].flatten()
@@ -1022,15 +1028,20 @@ class Upsampler:
         self.batch_size = inputs.shape[0]
         self.remInputs = inputs
         self.outputs = np.repeat(inputs, 2, axis=1)
-        self.outputs = np.repeat(self.outputs, 2, axis=0)
+        self.outputs = np.repeat(self.outputs, 2, axis=2)
         self.S = self.outputs
         return self.outputs
     def SetLastDelta_Backward(self, error_delta):
         self.delta = error_delta 
     def Backward(self):
-        image_masked = self.delta[self.templ_mask]
-        image_masked = np.sum(self.image_masked, axis=1)
-        image_masked = self.image_masked.reshape(self.size[0],self.size[1])
+        #self.delta=(B, o, o, c)
+        transp_delta = self.delta.transpose(0,3,1,2)#(B,c,o,o)
+        transp_delta = transp_delta.reshape(self.batch_size, self.input_shape[2],self.input_shape[0]*self.input_shape[1]*2*2)
+        image_masked = transp_delta[:, :, self.templ_mask] #(B, c, i*i*2*2)
+        image_masked = image_masked.reshape(self.batch_size, self.input_shape[2],self.input_shape[0]*self.input_shape[1],2*2)
+        image_masked = np.sum(image_masked, axis=3) #(B, c, i*i)
+        image_masked = image_masked.reshape(self.batch_size, self.input_shape[2],self.input_shape[0],self.input_shape[1])
+        image_masked = image_masked.transpose(0,2,3,1) #(B, i, i, c)
         next_delta = image_masked
         return next_delta
 class Flatten:
@@ -1504,7 +1515,6 @@ class CustomModel():
         counter = 0
         batch = []
         batch_count = 0 #niepotrzbne/debug
-        #if not self.isConv:
         for data in data_base:
             batch.append(data)
             counter = counter + 1
