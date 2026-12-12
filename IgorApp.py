@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 SAVE = True
 print('like')
 if HOW == "GPU":
@@ -16,7 +16,7 @@ import types
 from PIL import Image
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage 
 
-FILE_TO_SAVE = "Model1c"
+FILE_TO_SAVE = "gan"
 
 if HOW == "GPU":
     print(np.cuda.runtime.getDeviceCount())
@@ -957,23 +957,26 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     #Architecture
     layDisc = [
-    NeurNFN.Conv2D(32,4,'same',2,'relu'),
-    NeurNFN.Conv2D(64,4,'same',2,'relu'),
-    NeurNFN.Conv2D(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D(32,4,'same',2,'leaky_relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(64,4,'same',2,'leaky_relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(128,4,'same',2,'leaky_relu'),
+    NeurNFN.BatchNormalization(),
     NeurNFN.Conv2D(1,4,'v',1,'sigmoid'),
     NeurNFN.Flatten(),
     ]
 
     layGen = [
-    NeurNFN.Dense(100),
+    NeurNFN.Dense(100, 'relu'),
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
     NeurNFN.BatchNormalization(),
     NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
     ]
@@ -1007,13 +1010,13 @@ if PROJECT_NAME == 'GAN on CIFAR':
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-        print(batch_inputs_matrix.shape)
+        #print(batch_inputs_matrix.shape)
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
 
 
-        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_real = 2*(predictions_batch_real - real_noisy_labels)
         #SquaredError
@@ -1037,12 +1040,12 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
         r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
         generated = self.M['generator'].Forward(r_num)
-        print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
+        #print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
 
 
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
         #SquaredError
@@ -1073,7 +1076,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
         delta_gen = 2*(predictions_batch_fake - 1)
 
         er_delta_gen = delta_gen
-        print(er_delta_gen.shape)
+        #print(er_delta_gen.shape)
         self.er_delta_gen = er_delta_gen
 
 
@@ -1154,6 +1157,9 @@ if PROJECT_NAME == 'GAN on CIFAR':
                 self.MakeDelta_Disc_Real()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
+                self.MakeDelta_Disc_Real()
+                self.BackwardDisc(batch)
+                self.M['discriminator'].Learn(learning_rate)
                 self.MakeDelta_Disc_Fake()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
@@ -1200,7 +1206,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
     #vae.StopTraining()
     #Batch = 1 -> sensowne, ale tylko zaba
     #Batch = 2 -> niesensowne, takie same
-    gan.Train(train[:2],epochs = 4, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
+    gan.Train(train[:20],epochs = 400, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
     
     #Evaluate
     #manifold

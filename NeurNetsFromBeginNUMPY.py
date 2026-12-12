@@ -1,11 +1,11 @@
 #CPU/GPU
-HOW = "CPU"
+HOW = "GPU"
 #True/False
 LOAD_ONLY_SEQ = False
-LOAD = True
+LOAD = False
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
-FILE_TO_SAVE = "Model1c"
+FILE_TO_SAVE = "gan"
 
 if HOW == "GPU":
     import cupy as np
@@ -253,10 +253,12 @@ class Conv2D:
         std = 1
         if self.activation == 'relu' or self.activation == 'leaky_relu':
             #He initialization
-            std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
+            #std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
+            std = 0.1
         if self.activation == 'sigmoid' or self.activation == 'linear':
             #Xavier initialization
-            std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
+            #std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
+            std = 0.1
         print('STD',std)
         match HOW:
             case 'GPU':
