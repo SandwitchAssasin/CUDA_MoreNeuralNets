@@ -1,11 +1,11 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 #True/False
 LOAD_ONLY_SEQ = False
 LOAD = False
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
-FILE_TO_SAVE = "gan"
+FILE_TO_SAVE = "Model1c"
 
 if HOW == "GPU":
     import cupy as np
@@ -74,7 +74,6 @@ class Dense:
             self.v_t_biases = kr[6]
     def Forward(self, inputs):
         '''inputs->outputs'''
-
         self.remInputs = inputs
         self.batch_size = inputs.shape[0]
         self.S = inputs @ self.weights + np.tile(self.biases,(self.batch_size,1))
@@ -253,12 +252,10 @@ class Conv2D:
         std = 1
         if self.activation == 'relu' or self.activation == 'leaky_relu':
             #He initialization
-            #std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-            std = 0.1
+            std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
         if self.activation == 'sigmoid' or self.activation == 'linear':
             #Xavier initialization
-            #std = np.sqrt(2/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
-            std = 0.1
+            std = np.sqrt(1/(self.channels * self.kernel_size * self.kernel_size),dtype = np.float32)
         print('STD',std)
         match HOW:
             case 'GPU':

@@ -1,5 +1,5 @@
 #CPU/GPU
-HOW = "GPU"
+HOW = "CPU"
 SAVE = True
 print('like')
 if HOW == "GPU":
@@ -16,14 +16,14 @@ import types
 from PIL import Image
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage 
 
-FILE_TO_SAVE = "gan"
+FILE_TO_SAVE = "Model1c"
 
 if HOW == "GPU":
     print(np.cuda.runtime.getDeviceCount())
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'GAN on CIFAR'
+PROJECT_NAME = 'WGAN-GP on CIFAR'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -957,30 +957,27 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     #Architecture
     layDisc = [
-    NeurNFN.Conv2D(32,4,'same',2,'leaky_relu'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D(64,4,'same',2,'leaky_relu'),
-    NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D(128,4,'same',2,'leaky_relu'),
-    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D(128,4,'same',2,'relu'),
     NeurNFN.Conv2D(1,4,'v',1,'sigmoid'),
     NeurNFN.Flatten(),
     ]
 
     layGen = [
-    NeurNFN.Dense(100, 'relu'),
+    NeurNFN.Dense(100),
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(48,4,'same',2,'leaky_relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
     NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
     ]
-    latent_size = 2
+    latent_size = 20
 
     discriminator = NeurNFN.Sequential('discriminator', (32,32,3), layDisc)
     generator = NeurNFN.Sequential('generator', (latent_size), layGen)
@@ -1010,13 +1007,13 @@ if PROJECT_NAME == 'GAN on CIFAR':
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-        #print(batch_inputs_matrix.shape)
+        print(batch_inputs_matrix.shape)
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
 
 
-        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_real = 2*(predictions_batch_real - real_noisy_labels)
         #SquaredError
@@ -1040,12 +1037,12 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
         r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
         generated = self.M['generator'].Forward(r_num)
-        #print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
+        print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
 
 
-        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.0 * np.random.uniform(0, 1, size=(self.batch_size, 1))
+        fake_noisy_labels = np.zeros(shape=(self.batch_size, 1)) + 0.1 * np.random.uniform(0, 1, size=(self.batch_size, 1))
 
         delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
         #SquaredError
@@ -1076,7 +1073,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
         delta_gen = 2*(predictions_batch_fake - 1)
 
         er_delta_gen = delta_gen
-        #print(er_delta_gen.shape)
+        print(er_delta_gen.shape)
         self.er_delta_gen = er_delta_gen
 
 
@@ -1157,9 +1154,6 @@ if PROJECT_NAME == 'GAN on CIFAR':
                 self.MakeDelta_Disc_Real()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
-                self.MakeDelta_Disc_Real()
-                self.BackwardDisc(batch)
-                self.M['discriminator'].Learn(learning_rate)
                 self.MakeDelta_Disc_Fake()
                 self.BackwardDisc(batch)
                 self.M['discriminator'].Learn(learning_rate)
@@ -1206,7 +1200,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
     #vae.StopTraining()
     #Batch = 1 -> sensowne, ale tylko zaba
     #Batch = 2 -> niesensowne, takie same
-    gan.Train(train[:20],epochs = 400, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
+    gan.Train(train[:2],epochs = 400, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1221,8 +1215,422 @@ if PROJECT_NAME == 'GAN on CIFAR':
     for xi in x_l:
         for yi in y_l:
             #print(xi, yi)
-            ar = np.array([xi,yi])
-            ar = np.expand_dims(ar, axis=0)
+            #ar = np.array([xi,yi])
+            #ar = np.expand_dims(ar, axis=0)
+            #print(ar.shape)
+            ar = np.random.uniform(0, 1, size=(1, latent_size))
+            out = gan.Forward(ar)
+            out = out[0]
+            out = out 
+
+            #print(np.min(out))
+            #print(out)
+            
+            #print(out.shape)
+            if HOW == 'GPU':
+                imagebox = OffsetImage(out.get(), zoom=1.5)
+            elif HOW == 'CPU':
+                imagebox = OffsetImage(out, zoom=1.5)
+            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
+            ax.add_artist(ab)
+
+    #ax.set_xlim(-3,3)
+    #ax.set_ylim(-3,3)
+    ax.set_xlim(size_l,size_r)
+    ax.set_ylim(size_l,size_r)
+    plt.show()
+    
+    #random samples
+    '''
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        im = vae.M['decoder'].Forward(e).get()
+        im = im[0,:,:,0]
+        print(im.shape)
+        im = (im * 255).clip(0,255).astype('uint8')
+        nazwa = 'los_probka_' + str(i) + '.png'
+        Image.fromarray(im).save(nazwa)
+    '''
+    #morphing
+    '''
+    points = []
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        points.append(e)
+
+
+    for i in range(9):
+        prevp = points[i]
+        nextp = points[i+1]
+        for x in range(7):
+            perc = x / 7
+            curr_p = prevp + (nextp - prevp) * perc
+            im = vae.M['decoder'].Forward(curr_p).get()
+            im = im[0,:,:,0]
+            print(im.shape)
+            im = (im * 255).clip(0,255).astype('uint8')
+            nazwa = 'morph_' + str(i) + '_' + str(x) + '.png'
+            Image.fromarray(im).save(nazwa)
+    '''
+
+if PROJECT_NAME == 'WGAN-GP on CIFAR':
+    #Loading the MNIST
+    diction_1 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
+    data_1 = np.array(diction_1[b'data'])
+    labels_1 = np.array(diction_1[b'labels'])
+
+    diction_2 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_2')
+    data_2 = np.array(diction_2[b'data'])
+    labels_2 = np.array(diction_2[b'labels'])
+
+    diction_3 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_3')
+    data_3 = np.array(diction_3[b'data'])
+    labels_3 = np.array(diction_3[b'labels'])
+
+    diction_4 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_4')
+    data_4 = np.array(diction_4[b'data'])
+    labels_4 = np.array(diction_4[b'labels'])
+
+    diction_5 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_5')
+    data_5 = np.array(diction_5[b'data'])
+    labels_5 = np.array(diction_5[b'labels'])
+
+    diction_test = utils.unpickle('cifar-10-python/cifar-10-batches-py/test_batch')
+    data_test = np.array(diction_5[b'data'])
+    labels_test = np.array(diction_5[b'labels'])
+
+    labels_1_one_hot = utils.turn_int_into_one_hot(labels_1)
+    labels_2_one_hot = utils.turn_int_into_one_hot(labels_2)
+    labels_3_one_hot = utils.turn_int_into_one_hot(labels_3)
+    labels_4_one_hot = utils.turn_int_into_one_hot(labels_4)
+    labels_5_one_hot = utils.turn_int_into_one_hot(labels_5)
+
+    dataTrain_in = np.concatenate((data_1,data_2,data_3,data_4,data_5))
+    dataTrain_out = np.concatenate((labels_1_one_hot,labels_2_one_hot,labels_3_one_hot,labels_4_one_hot,labels_5_one_hot)).astype('float32')
+
+    match HOW:
+        case 'GPU':
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,newshape=(50000,3,32,32))
+        case 'CPU':
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,1024))
+            dataTrain_in = np.reshape(dataTrain_in,shape=(50000,3,32,32))
+    dataTrain_in = np.transpose(dataTrain_in,axes=(0,2,3,1))
+    dataTrain_in = dataTrain_in.astype(np.float32) / 255.0
+
+    dataTest_in = data_test
+    dataTest_out = utils.turn_int_into_one_hot(labels_test)
+
+
+    train = []
+
+    
+
+    for i in range(50000):
+        dataline = []
+        dataline.append(dataTrain_in[i])
+        train.append(dataline)
+
+    #Architecture
+    layDisc = [
+    #BEZ NORMALIZACJI WSADOWEJ!
+    NeurNFN.Conv2D(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D(1,4,'v',1,'linear'),
+    NeurNFN.Flatten(),
+    ]
+
+    layGen = [
+    NeurNFN.Dense(100),
+    NeurNFN.Reshape((2,2,25)),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.BatchNormalization(),
+    NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
+    ]
+    latent_size = 20
+
+    discriminator = NeurNFN.Sequential('discriminator', (32,32,3), layDisc)
+    generator = NeurNFN.Sequential('generator', (latent_size), layGen)
+
+    gan = NeurNFN.CustomModel('gan',(latent_size),[discriminator, generator])
+
+
+    #Custom functions
+    def WGAN_Forward(self, inputs):
+        '''Inputs->outputs'''
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+        #For inputs that are vectors, we make them into matrices (n,1)
+        input_data = np.array(inputs)
+        if(len(input_data.shape) == 1) and not self.isConv:
+            input_data = np.expand_dims(input_data,axis=0)
+
+        x = input_data
+        x = self.M['generator'].Forward(x)
+
+        return x
+    def WGAN_MakeDelta_Disc_Real(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        print(batch_inputs_matrix.shape)
+
+        predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
+
+
+        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) 
+
+        delta_real = 2*(predictions_batch_real - real_noisy_labels)
+        #SquaredError
+        er_delta_disc = (delta_real) / 2 #output delta
+
+        self.er_delta_disc += er_delta_disc
+
+
+        #Just a normal error, not a delta
+        self.error_disc += np.sum((predictions_batch_real - 1) ** 2) 
+
+    def WGAN_MakeDelta_Disc_Fake(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        random_samples = []
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+        generated = self.M['generator'].Forward(r_num)
+        print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
+
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
+
+
+        fake_noisy_labels = np.ones(shape=(self.batch_size, 1)) * -1
+
+        delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
+        #SquaredError
+        er_delta_disc = (delta_fake) / 2 #output delta
+
+        self.er_delta_disc += er_delta_disc
+
+
+        #Just a normal error, not a delta
+        self.error_disc += np.sum(predictions_batch_fake ** 2)
+    def WGAN_MakeDelta_Disc_GP(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        random_samples = []
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+        generated = self.M['generator'].Forward(r_num)
+
+        alpha = np.random.uniform(0, 1, size=(self.batch_size, 1, 1, 1))
+        diff = generated - batch_inputs_matrix
+        interpolated = generated + alpha * diff
+
+        interp_preds = self.M['discriminator'].Forward(interpolated).copy()
+        self.er_delta_disc = interp_preds
+
+        self.BackwardDisc(batch)
+
+        print('haha', self.total_pre_GP_delta.shape)
+        norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
+        norm = np.expand_dims(norm, axis=1)
+
+        norm_labels = np.ones(shape=(self.batch_size, 1))
+
+        print('BBB', norm.shape, norm_labels.shape)
+        delta_fake = 2*(norm - norm_labels)
+        #SquaredError
+        er_delta_disc = (delta_fake) / 2 #output delta
+
+        self.er_delta_disc = er_delta_disc
+
+
+
+    def WGAN_MakeDelta_Gen(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+
+
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+        generated = self.M['generator'].Forward(r_num)
+
+
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
+        delta_gen = 2*(predictions_batch_fake - 1)
+
+        er_delta_gen = delta_gen
+        print(er_delta_gen.shape)
+        self.er_delta_gen = er_delta_gen
+
+
+        #Just a normal error, not a delta
+        self.error_gen = np.sum((predictions_batch_fake - 1) ** 2)
+
+    def WGAN_Backward_Disc(self, batch):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        
+
+        #Calculating deltas of layers----------------
+        
+        print(self.er_delta_disc.shape)
+        self.M['discriminator'].SetLastDelta(self.er_delta_disc)
+        er_delta = self.M['discriminator'].Backward(make_delta = False)
+        self.total_pre_GP_delta = er_delta
+
+        return 0
+    def WGAN_Backward_Gen(self, batch):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['discriminator'].SetLastDelta(self.er_delta_gen)
+        er_delta = self.M['discriminator'].Backward(make_delta = False)
+        self.M['generator'].SetLastDelta(er_delta)
+        er_delta = self.M['generator'].Backward(make_delta = False)
+
+        return 0
+    def WGAN_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
+        '''Actual train function'''
+        
+        self.Compile(batch_size)
+        self.batch_size = batch_size
+        for ep in range(0,epochs):
+            self.good_shots = 0
+            curr_acc = 0
+
+            self.kl_error = 0
+            cum_error_disc = 0
+            cum_error_gen = 0
+            batches = []
+            restOfDataB = len(data_base)
+            counter = 0
+            batch = []
+            batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
+            #if not self.isConv:
+            for data in data_base:
+                batch.append(data)
+                counter = counter + 1
+                restOfDataB = restOfDataB - 1
+                if counter >= self.batch_size or restOfDataB <= 0:
+                    counter = 0
+                    batches.append(batch.copy())
+                    batch = []
+            for batch in batches:
+                self.error_disc = np.zeros(shape=(1))
+                self.error_gen = np.zeros(shape=(1))
+
+                self.batch_size = len(batch)
+                batch_count = batch_count + 1
+                for m in self.M.values():
+                    for i in range(0, m.size):
+                        m.layers[i].batch_size = len(batch)
+                self.curr_batch = batch
+
+                for i in range(3):
+                    self.er_delta_disc = np.zeros((self.batch_size, latent_size))
+                    self.MakeDelta_Disc_GP()
+                    self.MakeDelta_Disc_Real()
+                    self.MakeDelta_Disc_Fake()
+
+                    self.BackwardDisc(batch)
+                    self.M['discriminator'].Learn(learning_rate)
+                self.MakeDelta_Gen()
+                self.BackwardGen(batch)
+                self.M['generator'].Learn(learning_rate)
+                #print(a_lay.Y)
+                #print(b_lay.Y)
+
+                cum_error_disc = cum_error_disc + self.error_disc
+                cum_error_gen = cum_error_gen + self.error_gen
+            learning_rate = learning_rate * (1 - decay_rate)
+            
+            cum_error_disc = cum_error_disc / len(data_base)
+            cum_error_gen = cum_error_gen / len(data_base)
+            print('Epoch nr. ' + str(ep) + ' Error G: ' + str(np.round(cum_error_gen,4)) + ' D: ' + str(np.round(cum_error_disc,4)))
+            '''
+            for i in range(4):
+                e = np.random.uniform(0,1,size=(1,latent_size))
+                im = gan.M['generator'].Forward(e)
+                im = im[0,:,:,0]
+                print(im.shape)
+                im = (im * 255).clip(0,255).astype('uint8')
+                nazwa = 'los_probka_' + str(i) + " " + str(ep) + '.png'
+                Image.fromarray(im).save(nazwa)
+            '''
+        #OBOWIAZKOWO TUTAJ TRZEBA
+        self.StopTraining()
+        if SAVE:
+            self.SaveAllModels()
+            print('Saved')
+    gan.Forward = types.MethodType(WGAN_Forward, gan)
+    gan.MakeDelta_Disc_Real = types.MethodType(WGAN_MakeDelta_Disc_Real, gan)
+    gan.MakeDelta_Disc_Fake = types.MethodType(WGAN_MakeDelta_Disc_Fake, gan)
+    gan.MakeDelta_Disc_GP = types.MethodType(WGAN_MakeDelta_Disc_GP, gan)
+    gan.MakeDelta_Gen = types.MethodType(WGAN_MakeDelta_Gen, gan)
+    gan.BackwardDisc = types.MethodType(WGAN_Backward_Disc, gan)
+    gan.BackwardGen = types.MethodType(WGAN_Backward_Gen, gan)
+    gan.Train = types.MethodType(WGAN_Train, gan)
+
+    #vae.Compile(batch_size=64)
+    #vae.StopTraining()
+    #Batch = 1 -> sensowne, ale tylko zaba
+    #Batch = 2 -> niesensowne, takie same
+    gan.Train(train[:2],epochs = 300, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
+    
+    #Evaluate
+    #manifold
+    
+    fig, ax = plt.subplots()
+    size_l = 0
+    size_r = 1
+    x_l = np.linspace(size_l, size_r, 7)
+    y_l = np.linspace(size_l, size_r, 7)
+    #x_l = [1,2,3,4,5]
+    #y_l = [1,2,3,4,5]
+    for xi in x_l:
+        for yi in y_l:
+            #print(xi, yi)
+            #ar = np.array([xi,yi])
+            #ar = np.expand_dims(ar, axis=0)
+            ar = np.random.uniform(0, 1, size=(1, latent_size))
             print(ar.shape)
             out = gan.Forward(ar)
             out = out[0]
