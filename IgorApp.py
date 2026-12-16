@@ -62,7 +62,7 @@ if PROJECT_NAME == 'MLP on dot map':
     ]
 
     m = NeurNFN.Sequential('model', 2, lay)
-    m.Train(databs,epochs = 240, learning_rate = 0.005, batch_size=8)
+    m.Train(databs,epochs = 940, learning_rate = 0.005, batch_size=8)
     plt.subplot(1,2,1)
     plt.xlim(0,4.5)
     plt.ylim(0,4.5)
@@ -157,7 +157,7 @@ if PROJECT_NAME == 'MLP on irises':
 
     #random.shuffle(dataTrain)
     m2 = NeurNFN.Sequential('model', 4, lay)
-    m2.Train(dataTrain,epochs = 3, learning_rate = 0.002, batch_size=50, show_acc=True, shuffle=True)
+    m2.Train(dataTrain,epochs = 220, learning_rate = 0.002, batch_size=50, show_acc=True, shuffle=True)
 
 
     for d in dataTest:
@@ -1384,22 +1384,22 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
             batch_inputs.append(data[0])
 
         batch_inputs_matrix = np.array(batch_inputs)
-        print(batch_inputs_matrix.shape)
+        #print(batch_inputs_matrix.shape)
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
 
 
-        real_noisy_labels = np.ones(shape=(self.batch_size, 1)) 
+        real_labels = np.ones(shape=(self.batch_size, 1)) 
 
-        delta_real = 2*(predictions_batch_real - real_noisy_labels)
+        delta_real = np.ones(shape=(self.batch_size, 1)) * -1
         #SquaredError
-        er_delta_disc = (delta_real) / 2 #output delta
+        er_delta_disc = delta_real #output delta
 
-        self.er_delta_disc += er_delta_disc
+        self.er_delta_disc = er_delta_disc
 
 
         #Just a normal error, not a delta
-        self.error_disc += np.sum((predictions_batch_real - 1) ** 2) 
+        self.error_disc += np.sum((predictions_batch_real - real_labels) ** 2) 
 
     def WGAN_MakeDelta_Disc_Fake(self):
         batch = self.curr_batch
@@ -1413,22 +1413,22 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
         generated = self.M['generator'].Forward(r_num)
-        print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
+        #print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
 
 
-        fake_noisy_labels = np.ones(shape=(self.batch_size, 1)) * -1
+        fake_labels = np.ones(shape=(self.batch_size, 1))*-1
 
-        delta_fake = 2*(predictions_batch_fake - fake_noisy_labels)
+        delta_fake = np.ones(shape=(self.batch_size, 1))
         #SquaredError
-        er_delta_disc = (delta_fake) / 2 #output delta
+        er_delta_disc = delta_fake #output delta
 
-        self.er_delta_disc += er_delta_disc
+        self.er_delta_disc = er_delta_disc
 
 
         #Just a normal error, not a delta
-        self.error_disc += np.sum(predictions_batch_fake ** 2)
+        self.error_disc += np.sum((predictions_batch_fake-fake_labels) ** 2)
     def WGAN_MakeDelta_Disc_GP(self):
         batch = self.curr_batch
         batch_inputs = []
@@ -1450,14 +1450,12 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         self.BackwardDisc(batch)
 
-        print('haha', self.total_pre_GP_delta.shape)
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
         norm = np.expand_dims(norm, axis=1)
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
 
-        print('BBB', norm.shape, norm_labels.shape)
-        delta_fake = 2*(norm - norm_labels)
+        delta_fake = 10*2*(norm - norm_labels)
         #SquaredError
         er_delta_disc = (delta_fake) / 2 #output delta
 
@@ -1481,10 +1479,9 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
-        delta_gen = 2*(predictions_batch_fake - 1)
+        delta_gen = np.ones(shape=(self.batch_size, 1)) * -1
 
         er_delta_gen = delta_gen
-        print(er_delta_gen.shape)
         self.er_delta_gen = er_delta_gen
 
 
@@ -1501,7 +1498,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         #Calculating deltas of layers----------------
         
-        print(self.er_delta_disc.shape)
+        #print(self.er_delta_disc.shape)
         self.M['discriminator'].SetLastDelta(self.er_delta_disc)
         er_delta = self.M['discriminator'].Backward(make_delta = False)
         self.total_pre_GP_delta = er_delta
@@ -1567,11 +1564,15 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                 for i in range(3):
                     self.er_delta_disc = np.zeros((self.batch_size, latent_size))
                     self.MakeDelta_Disc_GP()
-                    self.MakeDelta_Disc_Real()
-                    self.MakeDelta_Disc_Fake()
-
                     self.BackwardDisc(batch)
                     self.M['discriminator'].Learn(learning_rate)
+                    self.MakeDelta_Disc_Real()
+                    self.BackwardDisc(batch)
+                    self.M['discriminator'].Learn(learning_rate)
+                    self.MakeDelta_Disc_Fake()
+                    self.BackwardDisc(batch)
+                    self.M['discriminator'].Learn(learning_rate)
+
                 self.MakeDelta_Gen()
                 self.BackwardGen(batch)
                 self.M['generator'].Learn(learning_rate)
