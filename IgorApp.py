@@ -46,7 +46,7 @@ if PROJECT_NAME == 'test':
     print(f2[0,:,:,0])
 
 if PROJECT_NAME == 'MLP on dot map':
-    databs = [[(4,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
+    databs = [[(1,2),1],[(1,1),1],[(1.5,1.6),1],[(1.2,1.4),1],
               [(3.4,4),1],[(0.3,0.5),0],[(1.9,0.1),0],[(0.2,4.4),0],[(1.5,3.4),0],
               [(4,1.4),0],[(3,3),0]]
     for dt in databs:
@@ -62,7 +62,7 @@ if PROJECT_NAME == 'MLP on dot map':
     ]
 
     m = NeurNFN.Sequential('model', 2, lay)
-    m.Train(databs,epochs = 940, learning_rate = 0.005, batch_size=8)
+    m.Train(databs,epochs = 440, learning_rate = 0.005, batch_size=8)
     plt.subplot(1,2,1)
     plt.xlim(0,4.5)
     plt.ylim(0,4.5)
@@ -957,9 +957,12 @@ if PROJECT_NAME == 'GAN on CIFAR':
 
     #Architecture
     layDisc = [
-    NeurNFN.Conv2D(32,4,'same',2,'relu'),
-    NeurNFN.Conv2D(64,4,'same',2,'relu'),
-    NeurNFN.Conv2D(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D(32,4,'same',2,'linear'),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(64,4,'same',2,'linear'),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D(128,4,'same',2,'linear'),
+    NeurNFN.ReLU_L(),
     NeurNFN.Conv2D(1,4,'v',1,'sigmoid'),
     NeurNFN.Flatten(),
     ]
@@ -967,17 +970,21 @@ if PROJECT_NAME == 'GAN on CIFAR':
     layGen = [
     NeurNFN.Dense(100),
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.ReLU_L(),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'linear'),
     NeurNFN.BatchNormalization(),
+    NeurNFN.ReLU_L(),
     NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
     ]
-    latent_size = 20
+    latent_size = 2
 
     discriminator = NeurNFN.Sequential('discriminator', (32,32,3), layDisc)
     generator = NeurNFN.Sequential('generator', (latent_size), layGen)
@@ -1200,7 +1207,7 @@ if PROJECT_NAME == 'GAN on CIFAR':
     #vae.StopTraining()
     #Batch = 1 -> sensowne, ale tylko zaba
     #Batch = 2 -> niesensowne, takie same
-    gan.Train(train[:2],epochs = 400, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
+    gan.Train(train[:7],epochs = 200, learning_rate = 0.0005, batch_size=32, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1334,9 +1341,9 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
     #Architecture
     layDisc = [
     #BEZ NORMALIZACJI WSADOWEJ!
-    NeurNFN.Conv2D(32,4,'same',2,'relu'),
-    NeurNFN.Conv2D(64,4,'same',2,'relu'),
-    NeurNFN.Conv2D(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D(3,4,'same',2,'relu'),
+    NeurNFN.Conv2D(6,4,'same',2,'relu'),
+    NeurNFN.Conv2D(12,4,'same',2,'relu'),
     NeurNFN.Conv2D(1,4,'v',1,'linear'),
     NeurNFN.Flatten(),
     ]
@@ -1344,13 +1351,13 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
     layGen = [
     NeurNFN.Dense(100),
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(12,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(6,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(3,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(3,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
     NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
     ]
@@ -1395,7 +1402,8 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
         #SquaredError
         er_delta_disc = delta_real #output delta
 
-        self.er_delta_disc = er_delta_disc
+
+        self.er_delta_disc += er_delta_disc
 
 
         #Just a normal error, not a delta
@@ -1424,7 +1432,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
         #SquaredError
         er_delta_disc = delta_fake #output delta
 
-        self.er_delta_disc = er_delta_disc
+        self.er_delta_disc += er_delta_disc
 
 
         #Just a normal error, not a delta
@@ -1443,15 +1451,17 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         alpha = np.random.uniform(0, 1, size=(self.batch_size, 1, 1, 1))
         diff = generated - batch_inputs_matrix
-        interpolated = generated + alpha * diff
+        interpolated = batch_inputs_matrix + alpha * diff
 
+        #fake_preds = self.M['discriminator'].Forward(generated).copy()
         interp_preds = self.M['discriminator'].Forward(interpolated).copy()
+
         self.er_delta_disc = interp_preds
 
         self.BackwardDisc(batch)
 
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
-        norm = np.expand_dims(norm, axis=1)
+        norm = np.expand_dims(norm, axis=1) #(B, 1)
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
 
@@ -1498,7 +1508,6 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         #Calculating deltas of layers----------------
         
-        #print(self.er_delta_disc.shape)
         self.M['discriminator'].SetLastDelta(self.er_delta_disc)
         er_delta = self.M['discriminator'].Backward(make_delta = False)
         self.total_pre_GP_delta = er_delta
@@ -1561,15 +1570,13 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                         m.layers[i].batch_size = len(batch)
                 self.curr_batch = batch
 
-                for i in range(3):
-                    self.er_delta_disc = np.zeros((self.batch_size, latent_size))
-                    self.MakeDelta_Disc_GP()
-                    self.BackwardDisc(batch)
-                    self.M['discriminator'].Learn(learning_rate)
+                for i in range(5):
+                    self.er_delta_disc = np.zeros((self.batch_size, 1))
                     self.MakeDelta_Disc_Real()
+                    self.MakeDelta_Disc_Fake()
                     self.BackwardDisc(batch)
                     self.M['discriminator'].Learn(learning_rate)
-                    self.MakeDelta_Disc_Fake()
+                    self.MakeDelta_Disc_GP()
                     self.BackwardDisc(batch)
                     self.M['discriminator'].Learn(learning_rate)
 
@@ -1612,9 +1619,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    #Batch = 1 -> sensowne, ale tylko zaba
-    #Batch = 2 -> niesensowne, takie same
-    gan.Train(train[:2],epochs = 300, learning_rate = 0.0002, batch_size=2, decay_rate = 0)
+    gan.Train(train[:1],epochs = 700, learning_rate = 0.001, batch_size=64, decay_rate = 0)
     
     #Evaluate
     #manifold
