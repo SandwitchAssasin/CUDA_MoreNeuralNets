@@ -1341,9 +1341,9 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
     #Architecture
     layDisc = [
     #BEZ NORMALIZACJI WSADOWEJ!
-    NeurNFN.Conv2D(3,4,'same',2,'relu'),
-    NeurNFN.Conv2D(6,4,'same',2,'relu'),
-    NeurNFN.Conv2D(12,4,'same',2,'relu'),
+    NeurNFN.Conv2D(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D(128,4,'same',2,'relu'),
     NeurNFN.Conv2D(1,4,'v',1,'linear'),
     NeurNFN.Flatten(),
     ]
@@ -1351,13 +1351,13 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
     layGen = [
     NeurNFN.Dense(100),
     NeurNFN.Reshape((2,2,25)),
-    NeurNFN.Conv2D_Transpose(12,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(6,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(3,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
-    NeurNFN.Conv2D_Transpose(3,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
     NeurNFN.BatchNormalization(),
     NeurNFN.Conv2D(3,4,'same',1,'sigmoid')
     ]
@@ -1462,6 +1462,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
         norm = np.expand_dims(norm, axis=1) #(B, 1)
+        norm = np.mean(norm)
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
 
@@ -1619,7 +1620,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(train[:1],epochs = 700, learning_rate = 0.001, batch_size=64, decay_rate = 0)
+    gan.Train(train[:2],epochs = 700, learning_rate = 0.0001, batch_size=2, decay_rate = 0)
     
     #Evaluate
     #manifold
