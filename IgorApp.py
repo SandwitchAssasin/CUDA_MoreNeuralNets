@@ -23,7 +23,7 @@ if HOW == "GPU":
     d = np.cuda.runtime.getDeviceProperties(0)
     print(d['name'])
 
-PROJECT_NAME = 'WGAN-GP on CIFAR'
+PROJECT_NAME = 'WGAN-GP on MNIST'
 
 if PROJECT_NAME == 'test':
     ar = np.array([[3,4,0,4],[-2,-6,-1,5],[-3,-2,7,2],[1,9,3,-8]])
@@ -1280,8 +1280,380 @@ if PROJECT_NAME == 'GAN on CIFAR':
             Image.fromarray(im).save(nazwa)
     '''
 
+if PROJECT_NAME == 'WGAN-GP on MNIST':
+    print('Mnist <3')
+    train_images = utils.read_idx('mnist/train-images.idx3-ubyte')
+    train_labels = utils.read_idx('mnist/train-labels.idx1-ubyte')
+    test_images = utils.read_idx('mnist/t10k-images.idx3-ubyte')
+    test_labels = utils.read_idx('mnist/t10k-labels.idx1-ubyte')
+
+    train_images = train_images / 255
+    train_images = np.pad(train_images, ((0,0), (2,2), (2,2)), mode='constant', constant_values=0)
+    train_images = np.expand_dims(train_images, axis=3)
+    
+    dataTest = []
+    dataTrain = []
+
+    #NO LABELS!!!!!
+    for i in range(train_images.shape[0]):
+        dataline = []
+        dataline.append(train_images[i])
+        dataTrain.append(dataline)
+
+    #Architecture
+    layDisc = [
+    #BEZ NORMALIZACJI WSADOWEJ!
+    NeurNFN.Conv2D(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D(1,4,'v',1,'linear'),
+    NeurNFN.Flatten(),
+    ]
+
+    layGen = [
+    NeurNFN.Dense(100),
+    NeurNFN.Reshape((2,2,25)),
+    NeurNFN.Conv2D_Transpose(128,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(64,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D_Transpose(32,4,'same',2,'relu'),
+    NeurNFN.Conv2D(1,4,'same',1,'sigmoid')
+    ]
+    latent_size = 2
+
+    discriminator = NeurNFN.Sequential('discriminator', (32,32,1), layDisc)
+    generator = NeurNFN.Sequential('generator', (latent_size), layGen)
+
+    gan = NeurNFN.CustomModel('gan',(latent_size),[discriminator, generator])
+
+
+    #Custom functions
+    def WGAN_Forward(self, inputs):
+        '''Inputs->outputs'''
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+        #For inputs that are vectors, we make them into matrices (n,1)
+        input_data = np.array(inputs)
+        if(len(input_data.shape) == 1) and not self.isConv:
+            input_data = np.expand_dims(input_data,axis=0)
+
+        x = input_data
+        x = self.M['generator'].Forward(x)
+
+        return x
+    def WGAN_MakeDelta_Disc_Real(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        #print(batch_inputs_matrix.shape)
+
+        predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
+        self.real_wass = predictions_batch_real
+
+
+        delta_real = np.ones(shape=(self.batch_size, 1)) * -1
+        #SquaredError
+        er_delta_disc = delta_real #output delta
+
+
+        self.er_delta_disc = er_delta_disc
+
+
+    def WGAN_MakeDelta_Disc_Fake(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        random_samples = []
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+        generated = self.M['generator'].Forward(r_num)
+        self.rem_generated = generated
+        #print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
+
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
+        self.fake_wass = predictions_batch_fake
+
+        delta_fake = np.ones(shape=(self.batch_size, 1))
+        #SquaredError
+        er_delta_disc = delta_fake #output delta
+
+        self.er_delta_disc = er_delta_disc
+
+    def WGAN_MakeDelta_Disc_GP(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+        random_samples = []
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+
+        alpha = np.random.uniform(0, 1, size=(self.batch_size, 1, 1, 1))
+        diff = self.rem_generated - batch_inputs_matrix
+        interpolated = batch_inputs_matrix + alpha * diff
+
+        #fake_preds = self.M['discriminator'].Forward(generated).copy()
+        interp_preds = self.M['discriminator'].Forward(interpolated).copy()
+
+
+        self.BackwardDisc()
+
+        '''
+        norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
+        norm = np.mean(norm)
+        norm = interp_preds / norm
+        '''
+        norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
+        norm = interp_preds / norm
+        #norm = np.expand_dims(norm, axis=1) #(B, 1)
+        
+
+        norm_labels = np.ones(shape=(self.batch_size, 1))
+        lambda_GP = 10 #wspolczynnik gp
+        self.GP_loss = lambda_GP * (norm - norm_labels) ** 2
+
+        delta_fake = lambda_GP*2*(norm - norm_labels)
+
+        self.er_delta_disc = delta_fake
+
+    def WGAN_MakeDelta_Gen(self):
+        batch = self.curr_batch
+        batch_inputs = []
+        batch_real_values = []
+        for data in batch:
+            batch_inputs.append(data[0])
+
+        batch_inputs_matrix = np.array(batch_inputs)
+
+
+
+        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
+        generated = self.M['generator'].Forward(r_num)
+
+
+        predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
+        delta_gen = np.ones(shape=(self.batch_size, 1)) * -1
+
+        er_delta_gen = delta_gen
+        self.er_delta_gen = er_delta_gen
+
+    def WGAN_Backward_Disc(self):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['discriminator'].SetLastDelta(self.er_delta_disc)
+        er_delta = self.M['discriminator'].Backward(make_delta = False)
+        self.total_pre_GP_delta = er_delta
+
+        return 0
+    def WGAN_Backward_Gen(self):
+        '''Calculating deltas and error'''
+
+        if(not self.isCompiled):
+            raise Exception('Compile the model before using it!')
+
+        
+
+        #Calculating deltas of layers----------------
+        
+        self.M['discriminator'].SetLastDelta(self.er_delta_gen)
+        er_delta = self.M['discriminator'].Backward(make_delta = False)
+        self.M['generator'].SetLastDelta(er_delta)
+        er_delta = self.M['generator'].Backward(make_delta = False)
+
+        return 0
+    def WGAN_Train(self, data_base, epochs, learning_rate, batch_size = 1, decay_rate = 0, shuffle = False):
+        #Dla nie conv database to lista list gdzie podrzedna lista to [input,output], gdzie input/output to array
+        #Dla conv trzeba podac liste [input_array,output_array], gdzie oba to sa array-e
+        '''Actual train function'''
+        
+        self.Compile(batch_size)
+        self.batch_size = batch_size
+        for ep in range(0,epochs):
+            self.good_shots = 0
+            curr_acc = 0
+
+            self.kl_error = 0
+            cum_error_disc = 0
+            cum_error_gen = 0
+            batches = []
+            restOfDataB = len(data_base)
+            counter = 0
+            batch = []
+            batch_count = 0 #niepotrzbne/debug
+            if(shuffle):
+                random.shuffle(data_base)
+            #if not self.isConv:
+            for data in data_base:
+                batch.append(data)
+                counter = counter + 1
+                restOfDataB = restOfDataB - 1
+                if counter >= self.batch_size or restOfDataB <= 0:
+                    counter = 0
+                    batches.append(batch.copy())
+                    batch = []
+            cum_wass_error = 0
+            for batch in batches:
+                self.error_disc = np.zeros(shape=(1))
+                self.error_gen = np.zeros(shape=(1))
+
+                self.batch_size = len(batch)
+                batch_count = batch_count + 1
+                for m in self.M.values():
+                    for i in range(0, m.size):
+                        m.layers[i].batch_size = len(batch)
+                self.curr_batch = batch
+
+                wass_error = 0
+                gp_error = 0
+                num_of_iter_critic = 5
+
+                for i in range(num_of_iter_critic):
+                    #Nie mozna laczyc dwoch makedelta!
+                    self.er_delta_disc = np.zeros((self.batch_size, 1))
+                    self.MakeDelta_Disc_Real()
+                    self.BackwardDisc()
+                    self.M['discriminator'].Learn(learning_rate)
+                    self.MakeDelta_Disc_Fake()
+                    self.BackwardDisc()
+                    self.M['discriminator'].Learn(learning_rate)
+                    self.MakeDelta_Disc_GP()
+                    self.BackwardDisc()
+                    self.M['discriminator'].Learn(learning_rate)
+                    wass_error += np.sum(self.fake_wass - self.real_wass)
+                    gp_error += self.GP_loss
+                    #wass_error += np.sum(self.fake_wass - self.real_wass)
+
+                self.MakeDelta_Gen()
+                self.BackwardGen()
+                self.M['generator'].Learn(learning_rate)
+                #print(a_lay.Y)
+                #print(b_lay.Y)
+
+                cum_wass_error = cum_wass_error + wass_error / num_of_iter_critic
+                cum_error_disc = cum_error_disc + self.error_disc
+                cum_error_gen = cum_error_gen + self.error_gen
+            learning_rate = learning_rate * (1 - decay_rate)
+            
+            cum_wass_error = cum_wass_error / len(data_base)
+            cum_error_disc = cum_error_disc / len(data_base)
+            cum_error_gen = cum_error_gen / len(data_base)
+            print('Epoch nr. ' + str(ep) + ' Error W: ' + str(np.round(wass_error,4)) + ' Error GP: ' + str(np.round(gp_error,4)))
+            '''
+            for i in range(4):
+                e = np.random.uniform(0,1,size=(1,latent_size))
+                im = gan.M['generator'].Forward(e)
+                im = im[0,:,:,0]
+                print(im.shape)
+                im = (im * 255).clip(0,255).astype('uint8')
+                nazwa = 'los_probka_' + str(i) + " " + str(ep) + '.png'
+                Image.fromarray(im).save(nazwa)
+            '''
+        #OBOWIAZKOWO TUTAJ TRZEBA
+        self.StopTraining()
+        if SAVE:
+            self.SaveAllModels()
+            print('Saved')
+    gan.Forward = types.MethodType(WGAN_Forward, gan)
+    gan.MakeDelta_Disc_Real = types.MethodType(WGAN_MakeDelta_Disc_Real, gan)
+    gan.MakeDelta_Disc_Fake = types.MethodType(WGAN_MakeDelta_Disc_Fake, gan)
+    gan.MakeDelta_Disc_GP = types.MethodType(WGAN_MakeDelta_Disc_GP, gan)
+    gan.MakeDelta_Gen = types.MethodType(WGAN_MakeDelta_Gen, gan)
+    gan.BackwardDisc = types.MethodType(WGAN_Backward_Disc, gan)
+    gan.BackwardGen = types.MethodType(WGAN_Backward_Gen, gan)
+    gan.Train = types.MethodType(WGAN_Train, gan)
+
+    #vae.Compile(batch_size=64)
+    #vae.StopTraining()
+    gan.Train(dataTrain[:1],epochs = 400, learning_rate = 0.00002, batch_size=1, decay_rate = 0)
+    
+    #Evaluate
+    #manifold
+    
+    fig, ax = plt.subplots()
+    size_l = 0
+    size_r = 1
+    x_l = np.linspace(size_l, size_r, 7)
+    y_l = np.linspace(size_l, size_r, 7)
+    #x_l = [1,2,3,4,5]
+    #y_l = [1,2,3,4,5]
+    for xi in x_l:
+        for yi in y_l:
+            #print(xi, yi)
+            #ar = np.array([xi,yi])
+            #ar = np.expand_dims(ar, axis=0)
+            ar = np.random.uniform(0, 1, size=(1, latent_size))
+            print(ar.shape)
+            out = gan.Forward(ar)
+            out = out[0]
+            out = out 
+
+            #print(np.min(out))
+            #print(out)
+            
+            #print(out.shape)
+            if HOW == 'GPU':
+                imagebox = OffsetImage(out.get(), zoom=1.5)
+            elif HOW == 'CPU':
+                imagebox = OffsetImage(out, zoom=1.5)
+            ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
+            ax.add_artist(ab)
+
+    #ax.set_xlim(-3,3)
+    #ax.set_ylim(-3,3)
+    ax.set_xlim(size_l,size_r)
+    ax.set_ylim(size_l,size_r)
+    plt.show()
+    
+    #random samples
+    '''
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        im = vae.M['decoder'].Forward(e).get()
+        im = im[0,:,:,0]
+        print(im.shape)
+        im = (im * 255).clip(0,255).astype('uint8')
+        nazwa = 'los_probka_' + str(i) + '.png'
+        Image.fromarray(im).save(nazwa)
+    '''
+    #morphing
+    '''
+    points = []
+    for i in range(10):
+        e = np.random.uniform(-4,4,size=(1,2))
+        points.append(e)
+
+
+    for i in range(9):
+        prevp = points[i]
+        nextp = points[i+1]
+        for x in range(7):
+            perc = x / 7
+            curr_p = prevp + (nextp - prevp) * perc
+            im = vae.M['decoder'].Forward(curr_p).get()
+            im = im[0,:,:,0]
+            print(im.shape)
+            im = (im * 255).clip(0,255).astype('uint8')
+            nazwa = 'morph_' + str(i) + '_' + str(x) + '.png'
+            Image.fromarray(im).save(nazwa)
+    '''
 if PROJECT_NAME == 'WGAN-GP on CIFAR':
-    #Loading the MNIST
     diction_1 = utils.unpickle('cifar-10-python/cifar-10-batches-py/data_batch_1')
     data_1 = np.array(diction_1[b'data'])
     labels_1 = np.array(diction_1[b'labels'])
@@ -1394,9 +1766,8 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
         #print(batch_inputs_matrix.shape)
 
         predictions_batch_real = self.M['discriminator'].Forward(batch_inputs_matrix).copy()
+        self.real_wass = predictions_batch_real
 
-
-        real_labels = np.ones(shape=(self.batch_size, 1)) 
 
         delta_real = np.ones(shape=(self.batch_size, 1)) * -1
         #SquaredError
@@ -1405,9 +1776,6 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         self.er_delta_disc += er_delta_disc
 
-
-        #Just a normal error, not a delta
-        self.error_disc += np.sum((predictions_batch_real - real_labels) ** 2) 
 
     def WGAN_MakeDelta_Disc_Fake(self):
         batch = self.curr_batch
@@ -1424,9 +1792,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
         #print('K',generated[0,0,0,0],generated[1,0,0,0]) #VERY CLOSE TO EACHOTHER
 
         predictions_batch_fake = self.M['discriminator'].Forward(generated).copy()
-
-
-        fake_labels = np.ones(shape=(self.batch_size, 1))*-1
+        self.fake_wass = predictions_batch_fake
 
         delta_fake = np.ones(shape=(self.batch_size, 1))
         #SquaredError
@@ -1434,9 +1800,6 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         self.er_delta_disc += er_delta_disc
 
-
-        #Just a normal error, not a delta
-        self.error_disc += np.sum((predictions_batch_fake-fake_labels) ** 2)
     def WGAN_MakeDelta_Disc_GP(self):
         batch = self.curr_batch
         batch_inputs = []
@@ -1460,17 +1823,19 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         self.BackwardDisc(batch)
 
+
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
+        print('a', norm.shape)
         norm = np.expand_dims(norm, axis=1) #(B, 1)
-        norm = np.mean(norm)
+        print('borm: ', np.max(np.abs(norm)))
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
+        lambda_GP = 10 #wspolczynnik gp
+        self.GP_loss = lambda_GP * (norm - norm_labels) ** 2
 
-        delta_fake = 10*2*(norm - norm_labels)
+        delta_fake = lambda_GP*2*(norm - norm_labels)
         #SquaredError
         er_delta_disc = (delta_fake) / 2 #output delta
-
-        self.er_delta_disc = er_delta_disc
 
 
 
@@ -1494,10 +1859,6 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
         er_delta_gen = delta_gen
         self.er_delta_gen = er_delta_gen
-
-
-        #Just a normal error, not a delta
-        self.error_gen = np.sum((predictions_batch_fake - 1) ** 2)
 
     def WGAN_Backward_Disc(self, batch):
         '''Calculating deltas and error'''
@@ -1560,6 +1921,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                     counter = 0
                     batches.append(batch.copy())
                     batch = []
+            cum_wass_error = 0
             for batch in batches:
                 self.error_disc = np.zeros(shape=(1))
                 self.error_gen = np.zeros(shape=(1))
@@ -1571,7 +1933,10 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                         m.layers[i].batch_size = len(batch)
                 self.curr_batch = batch
 
-                for i in range(5):
+                wass_error = 0
+                num_of_iter_critic = 5
+
+                for i in range(num_of_iter_critic):
                     self.er_delta_disc = np.zeros((self.batch_size, 1))
                     self.MakeDelta_Disc_Real()
                     self.MakeDelta_Disc_Fake()
@@ -1580,6 +1945,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                     self.MakeDelta_Disc_GP()
                     self.BackwardDisc(batch)
                     self.M['discriminator'].Learn(learning_rate)
+                    wass_error += np.sum(self.fake_wass - self.real_wass) ** 2
 
                 self.MakeDelta_Gen()
                 self.BackwardGen(batch)
@@ -1587,13 +1953,15 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
                 #print(a_lay.Y)
                 #print(b_lay.Y)
 
+                cum_wass_error = cum_wass_error + wass_error / num_of_iter_critic
                 cum_error_disc = cum_error_disc + self.error_disc
                 cum_error_gen = cum_error_gen + self.error_gen
             learning_rate = learning_rate * (1 - decay_rate)
             
+            cum_wass_error = cum_wass_error / len(data_base)
             cum_error_disc = cum_error_disc / len(data_base)
             cum_error_gen = cum_error_gen / len(data_base)
-            print('Epoch nr. ' + str(ep) + ' Error G: ' + str(np.round(cum_error_gen,4)) + ' D: ' + str(np.round(cum_error_disc,4)))
+            print('Epoch nr. ' + str(ep) + ' Error W: ' + str(np.round(wass_error,4)))
             '''
             for i in range(4):
                 e = np.random.uniform(0,1,size=(1,latent_size))
@@ -1620,7 +1988,7 @@ if PROJECT_NAME == 'WGAN-GP on CIFAR':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(train[:2],epochs = 700, learning_rate = 0.0001, batch_size=2, decay_rate = 0)
+    gan.Train(train[:1],epochs = 200, learning_rate = 0.0001, batch_size=1, decay_rate = 0)
     
     #Evaluate
     #manifold

@@ -19,8 +19,8 @@ import random
 
 #'SGD' 'ADAM'
 GLOBAL_OPTIMIZER = 'ADAM'
-ADAM_B1 = 0.5 #Typical = 0.9 
-ADAM_B2 = 0.999 #Typical = 0.999
+ADAM_B1 = 0.1 #Typical = 0.9 
+ADAM_B2 = 0.9 #Typical = 0.999
 #CAN USE CuPy FOR INSTANT GPU SUPPORT!!!!!!
 #BOTH FUNCTIONS ONLY FOR VERTICAL MATRICES
 class Dense:      
