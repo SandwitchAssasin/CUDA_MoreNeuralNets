@@ -1,7 +1,8 @@
 #CPU/GPU
 HOW = "CPU"
 SAVE = True
-print('like')
+
+
 if HOW == "GPU":
     import cupy as np
     import numpy as NUMPY
@@ -1414,8 +1415,9 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
         norm = interp_preds / norm
         '''
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
+        norm = np.expand_dims(norm, axis=1) #(B, 1)
+        #print('BEHALF: ', norm.shape, interp_preds.shape)
         norm = interp_preds / norm
-        #norm = np.expand_dims(norm, axis=1) #(B, 1)
         
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
@@ -1537,7 +1539,7 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
                     self.BackwardDisc()
                     self.M['discriminator'].Learn(learning_rate)
                     wass_error += np.sum(self.fake_wass - self.real_wass)
-                    gp_error += self.GP_loss
+                    gp_error += np.mean(self.GP_loss)
                     #wass_error += np.sum(self.fake_wass - self.real_wass)
 
                 self.MakeDelta_Gen()
@@ -1581,7 +1583,7 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(dataTrain[:1],epochs = 400, learning_rate = 0.00002, batch_size=1, decay_rate = 0)
+    gan.Train(dataTrain[:2],epochs = 500, learning_rate = 0.00002, batch_size=2, decay_rate = 0)
     
     #Evaluate
     #manifold
@@ -1602,16 +1604,16 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
             print(ar.shape)
             out = gan.Forward(ar)
             out = out[0]
-            out = out 
+            out = out[:,:,0] 
 
             #print(np.min(out))
-            #print(out)
+            print(out.shape)
             
             #print(out.shape)
             if HOW == 'GPU':
                 imagebox = OffsetImage(out.get(), zoom=1.5)
             elif HOW == 'CPU':
-                imagebox = OffsetImage(out, zoom=1.5)
+                imagebox = OffsetImage(out, zoom=1.5, cmap='Greys')
             ab = AnnotationBbox(imagebox, (xi, yi), xybox=(0,0), xycoords='data', boxcoords='offset points', frameon=False)
             ax.add_artist(ab)
 

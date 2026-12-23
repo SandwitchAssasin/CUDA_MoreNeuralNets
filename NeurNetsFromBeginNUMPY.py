@@ -2,7 +2,7 @@
 HOW = "CPU"
 #True/False
 LOAD_ONLY_SEQ = False
-LOAD = False
+LOAD = True
 SAVE_SEQ = True
 #Zawsze ma rozszerzenie npz
 FILE_TO_SAVE = "Model1c"
