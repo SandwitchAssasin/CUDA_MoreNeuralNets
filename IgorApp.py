@@ -1397,17 +1397,21 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
         batch_inputs_matrix = np.array(batch_inputs)
         random_samples = []
 
-        r_num = np.random.uniform(0, 1, size=(self.batch_size, latent_size))
 
         alpha = np.random.uniform(0, 1, size=(self.batch_size, 1, 1, 1))
         diff = self.rem_generated - batch_inputs_matrix
         interpolated = batch_inputs_matrix + alpha * diff
 
         #fake_preds = self.M['discriminator'].Forward(generated).copy()
-        interp_preds = self.M['discriminator'].Forward(interpolated).copy()
-
+        self.M['discriminator'].Forward(interpolated).copy() #musi byc
+        self.er_delta_disc = np.ones(shape=(self.batch_size, 1))
 
         self.BackwardDisc()
+        grads = self.total_pre_GP_delta.copy()
+
+        self.M['discriminator'].Forward(grads).copy() #musi byc
+        self.BackwardDisc()
+        double_grads = self.total_pre_GP_delta.copy()
 
         '''
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
@@ -1417,14 +1421,13 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
         norm = np.sqrt(np.sum(self.total_pre_GP_delta ** 2, axis=(1,2,3)))
         norm = np.expand_dims(norm, axis=1) #(B, 1)
         #print('BEHALF: ', norm.shape, interp_preds.shape)
-        norm = interp_preds / norm
         
 
         norm_labels = np.ones(shape=(self.batch_size, 1))
         lambda_GP = 10 #wspolczynnik gp
         self.GP_loss = lambda_GP * (norm - norm_labels) ** 2
 
-        delta_fake = lambda_GP*2*(norm - norm_labels)
+        delta_fake = lambda_GP* np.mean((2*(norm - norm_labels) * (grads/norm) * double_grads), axis=(1,2,3))
 
         self.er_delta_disc = delta_fake
 
@@ -1583,7 +1586,7 @@ if PROJECT_NAME == 'WGAN-GP on MNIST':
 
     #vae.Compile(batch_size=64)
     #vae.StopTraining()
-    gan.Train(dataTrain[:2],epochs = 500, learning_rate = 0.00002, batch_size=2, decay_rate = 0)
+    gan.Train(dataTrain[:1],epochs = 500, learning_rate = 0.00005, batch_size=1, decay_rate = 0)
     
     #Evaluate
     #manifold
